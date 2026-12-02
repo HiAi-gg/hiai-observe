@@ -145,6 +145,13 @@ export async function getTraces(filter: TraceFilter): Promise<TraceListResult> {
   };
 }
 
+/** Count spans for the dedicated metadata lookup without loading span content. */
+export async function countTraceSpans(projectId: string, traceId: string): Promise<number> {
+  const [row] = await db.select({ total: count() }).from(traces)
+    .where(and(eq(traces.projectId, projectId), eq(traces.traceId, traceId)));
+  return row?.total ?? 0;
+}
+
 // ── Trace detail ────────────────────────────────────────────────────────
 
 export async function getTraceDetail(traceId: string) {

@@ -4,13 +4,30 @@ import { parseLimit, parseOffset } from "../lib/pagination.js";
 import { applyScope, assertResourceProject, isScope } from "../lib/project-scope.js";
 import { getLatencyStats } from "../mastra/latency-analyzer.js";
 import { getTokenUsage } from "../mastra/token-aggregator.js";
-import { getTraceDetail, getTraces, getWorkflowRuns } from "../store/traces.js";
+import { authorizeTraceRead, traceReadKeyFromRequest } from "../lib/trace-read-credential.js";
+import { countTraceSpans, getTraceDetail, getTraces, getWorkflowRuns } from "../store/traces.js";
 
 export const tracesRoutes = new Elysia({ prefix: "/api/traces" })
   // List traces with filters
   .get(
     "/",
     async ({ query, request, set }) => {
+      const traceReadKey = traceReadKeyFromRequest(request);
+      if (traceReadKey) {
+        const access = authorizeTraceRead(request, traceReadKey);
+        if ("status" in access) {
+          set.status = access.status;
+          return { error: access.error };
+        }
+        try {
+          const total = await countTraceSpans(access.projectId, access.traceId);
+          return { data: total > 0 ? [{ traceId: access.traceId }] : [], total, limit: 1, offset: 0 };
+        } catch {
+          set.status = 500;
+          return internal("Trace metadata unavailable");
+        }
+      }
+
       try {
         const scope = await applyScope({
           request,

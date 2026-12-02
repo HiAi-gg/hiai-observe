@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { db } from "../store/db.js";
 import { projects } from "../store/schema.js";
 import { logger } from "./logger.js";
+import { isTraceReadKey } from "./trace-read-credential.js";
 
 /**
  * Parse an API key from a raw Authorization header value.
@@ -110,6 +111,7 @@ function tenantCacheSet(tenantId: string, projectId: string | null): void {
  * Returns { projectId } on success, null if key is invalid.
  */
 export async function lookupProject(apiKey: string): Promise<{ projectId: string } | null> {
+  if (isTraceReadKey(apiKey)) return null;
   const cached = cacheGet(apiKey);
   if (cached) return { projectId: cached };
 

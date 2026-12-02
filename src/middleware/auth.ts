@@ -2,6 +2,7 @@ import type { Context } from "elysia";
 import { adminKeyFromRequest } from "../lib/admin-auth.js";
 import { lookupProject, resolveApiKey } from "../lib/auth.js";
 import { checkWriteAccess } from "../lib/rbac.js";
+import { isTraceReadRoute, traceReadKeyFromRequest } from "../lib/trace-read-credential.js";
 
 /**
  * Paths that bypass the Authorization-header middleware check.
@@ -93,6 +94,9 @@ export async function authGuard({
   if (shouldSkipAuth(path, request.method)) {
     return undefined;
   }
+
+  // The trace list handler authenticates the dedicated metadata credential.
+  if (isTraceReadRoute(request) && traceReadKeyFromRequest(request)) return undefined;
 
   // Instance admin key is a valid alternative to a project API key.
   if (adminKeyFromRequest(request).ok) {

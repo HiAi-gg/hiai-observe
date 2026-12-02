@@ -35,6 +35,8 @@ const ConfigSchema = z.object({
   // ── Auth ────────────────────────────────────────────────────────────────
   HIAI_OBSERVE_API_KEY: z.string().optional(),
   ADMIN_API_KEY: z.string().optional(),
+  /** SHA-256 digests of project-bound trace metadata credentials. */
+  OBSERVE_TRACE_READ_GRANTS: z.string().max(20_000).optional(),
   /** Staff UI Better Auth (same system as Admin/Post/Kit). Optional in tests. */
   BETTER_AUTH_SECRET: z.string().min(32).optional(),
   BETTER_AUTH_URL: z.string().url().default("http://localhost:8001"),

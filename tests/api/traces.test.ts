@@ -18,8 +18,9 @@
  *   - Auth rejection (no API key → 401)
  */
 
+import { createHash } from "node:crypto";
 import { Elysia } from "elysia";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // ── Constants ────────────────────────────────────────────────────────
 const PROJECT_ID = "660e8400-e29b-41d4-a716-446655440001";
@@ -94,11 +95,13 @@ const mockLatency = [
 ];
 
 // ── Store module mocks ───────────────────────────────────────────────
+const countTraceSpansMock = vi.fn();
 const getTracesMock = vi.fn();
 const getTraceDetailMock = vi.fn();
 const getWorkflowRunsMock = vi.fn();
 
 vi.mock("../../src/store/traces.js", () => ({
+  countTraceSpans: (...args: unknown[]) => countTraceSpansMock(...args),
   getTraces: (...args: any[]) => getTracesMock(...args),
   getTraceDetail: (...args: any[]) => getTraceDetailMock(...args),
   getWorkflowRuns: (...args: any[]) => getWorkflowRunsMock(...args),
@@ -139,6 +142,19 @@ vi.mock("../../src/middleware/auth.js", async () => {
   return actual;
 });
 
+const traceGrantFixture = vi.hoisted(() => ({ value: undefined as string | undefined }));
+
+vi.mock("../../src/lib/config.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/lib/config.js")>();
+  return {
+    ...actual,
+    config: {
+      ...actual.config,
+      get OBSERVE_TRACE_READ_GRANTS() { return traceGrantFixture.value; },
+    },
+  };
+});
+
 vi.mock("../../src/lib/logger.js", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
@@ -152,6 +168,7 @@ function appWithAuth(): Elysia {
 }
 
 beforeEach(() => {
+  countTraceSpansMock.mockReset();
   getTracesMock.mockReset();
   getTraceDetailMock.mockReset();
   getWorkflowRunsMock.mockReset();
@@ -172,6 +189,82 @@ describe("GET /api/traces (auth)", () => {
     const app = appWithAuth();
     const res = await app.handle(new Request("http://localhost/api/traces/"));
     expect(res.status).toBe(401);
+  });
+});
+
+describe("dedicated trace metadata credential", () => {
+  const token = `otr_${"1".repeat(64)}`;
+  const traceId = "b84b796f142a473b9051ed55b5a429e2";
+  const exactQuery = `projectId=${PROJECT_ID}&traceId=${traceId}&limit=1&offset=0`;
+  const authorization = `Bearer ${token}`;
+  const grant = { projectId: PROJECT_ID, sha256: createHash("sha256").update(token).digest("hex") };
+
+  beforeEach(() => {
+    traceGrantFixture.value = JSON.stringify([grant]);
+  });
+
+  afterEach(() => {
+    traceGrantFixture.value = undefined;
+  });
+
+  it("counts only the exact authorized trace and emits no span contents", async () => {
+    countTraceSpansMock.mockResolvedValue(2);
+    const res = await appWithAuth().handle(new Request(`http://localhost/api/traces/?${exactQuery}`, {
+      headers: { authorization },
+    }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: [{ traceId }], total: 2, limit: 1, offset: 0 });
+    expect(countTraceSpansMock).toHaveBeenCalledTimes(1);
+    expect(countTraceSpansMock).toHaveBeenCalledWith(PROJECT_ID, traceId);
+    expect(getTracesMock).not.toHaveBeenCalled();
+    expect(getTraceDetailMock).not.toHaveBeenCalled();
+  });
+
+  it("returns an empty result for a trace absent in the granted project", async () => {
+    countTraceSpansMock.mockResolvedValue(0);
+    const res = await appWithAuth().handle(new Request(`http://localhost/api/traces/?${exactQuery}`, {
+      headers: { authorization },
+    }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: [], total: 0, limit: 1, offset: 0 });
+  });
+
+  it("rejects foreign projects, bad credentials and ambiguous grants before the database", async () => {
+    const foreign = "660e8400-e29b-41d4-a716-446655440002";
+    const app = appWithAuth();
+    for (const [headers, query, grants] of [
+      [{ authorization }, exactQuery.replace(PROJECT_ID, foreign), [grant]],
+      [{ authorization: `Bearer otr_${"2".repeat(64)}` }, exactQuery, [grant]],
+      [{ authorization }, exactQuery, [grant, { ...grant, projectId: foreign }]],
+      [{ authorization }, exactQuery, []],
+    ] as const) {
+      traceGrantFixture.value = JSON.stringify(grants);
+      const res = await app.handle(new Request(`http://localhost/api/traces/?${query}`, { headers }));
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: "Trace read access denied" });
+    }
+    expect(countTraceSpansMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects broad and ambiguous filters and does not authorize full trace details", async () => {
+    const app = appWithAuth();
+    for (const query of [
+      `projectId=${PROJECT_ID}`,
+      `${exactQuery}&traceId=${traceId}`,
+      `${exactQuery}&tenantId=foreign`,
+      `${exactQuery}&workflowName=example`,
+    ]) {
+      const res = await app.handle(new Request(`http://localhost/api/traces/?${query}`, {
+        headers: { authorization },
+      }));
+      expect(res.status).toBe(400);
+    }
+    const detail = await app.handle(new Request(`http://localhost/api/traces/${traceId}`, {
+      headers: { authorization },
+    }));
+    expect(detail.status).toBe(401);
+    expect(countTraceSpansMock).not.toHaveBeenCalled();
+    expect(getTraceDetailMock).not.toHaveBeenCalled();
   });
 });
 

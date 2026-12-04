@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { config } from "./config.js";
-import { matchesReadGrant } from "./scoped-read-credential.js";
+import { matchesProjectGrant } from "./scoped-route-credential.js";
 
 const keyPattern = /^otr_[a-f0-9]{64}$/;
 const traceIdPattern = /^(?!0{32}$)[a-f0-9]{32}$/;
@@ -38,6 +38,6 @@ export function authorizeTraceRead(request: Request, key: string):
     return { status: 400, error: "Exact projectId and traceId are required" };
   }
 
-  if (matchesReadGrant(config.OBSERVE_TRACE_READ_GRANTS, key, projectId)) return { projectId, traceId };
+  if (matchesProjectGrant(config.OBSERVE_TRACE_READ_GRANTS, key, projectId)) return { projectId, traceId };
   return { status: 403, error: "Trace read access denied" };
 }

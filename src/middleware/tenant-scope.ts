@@ -1,6 +1,6 @@
 import { Elysia } from "elysia";
 import { lookupProjectByTenantId } from "../lib/auth.js";
-import { hasReservedReadCredential } from "../lib/auth-key.js";
+import { hasReservedRouteCredential } from "../lib/auth-key.js";
 
 /**
  * tenantScopePlugin — normalizes external tenant-style query params into
@@ -47,7 +47,7 @@ import { hasReservedReadCredential } from "../lib/auth-key.js";
  */
 export const tenantScopePlugin = new Elysia({ name: "tenant-scope" })
   .derive({ as: "global" }, async ({ request }) => {
-    if (hasReservedReadCredential(request)) {
+    if (hasReservedRouteCredential(request)) {
       return { tenantProjectId: undefined, resolvedProjectId: undefined };
     }
     const url = new URL(request.url);

@@ -6,11 +6,11 @@ const grantsSchema = z.array(z.object({
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
 }).strict()).max(100);
 
-export function isReservedReadKey(key: string): boolean {
-  return key.startsWith("otr_") || key.startsWith("oir_");
+export function isReservedRouteKey(key: string): boolean {
+  return key.startsWith("otr_") || key.startsWith("oir_") || key.startsWith("osi_");
 }
 
-export function matchesReadGrant(raw: string | undefined, key: string, projectId: string): boolean {
+export function matchesProjectGrant(raw: string | undefined, key: string, projectId: string): boolean {
   try {
     const grants = grantsSchema.parse(JSON.parse(raw ?? "[]"));
     const hash = createHash("sha256").update(key).digest();

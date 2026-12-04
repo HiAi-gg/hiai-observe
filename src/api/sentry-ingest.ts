@@ -10,6 +10,8 @@ import {
   parseSentryEvent,
 } from "../ingestion/sentry-parser.js";
 import { lookupProject, resolveApiKey } from "../lib/auth.js";
+import { checkWriteAccess } from "../lib/rbac.js";
+import { scopedSentryProject } from "../lib/sentry-ingest-credential.js";
 import { db } from "../store/db.js";
 import { events, sentryIngestReceipts } from "../store/schema.js";
 
@@ -240,8 +242,9 @@ async function ingestEventOnce(projectId: string, eventId: string, raw: SentryEv
 export const sentryIngestPlugin = new Elysia({ prefix: "/api" })
   .post(
     "/:projectId/store",
-    async ({ headers, body, params, set }) => {
-      const authorizedProjectId = await authorizeProject(headers.authorization);
+    async ({ headers, body, params, request, set }) => {
+      const dedicatedProjectId = scopedSentryProject(request);
+      const authorizedProjectId = dedicatedProjectId ?? await authorizeProject(headers.authorization);
       if (!authorizedProjectId) {
         set.status = 401;
         return { error: "Invalid API key" };
@@ -251,6 +254,11 @@ export const sentryIngestPlugin = new Elysia({ prefix: "/api" })
       if (authorizedProjectId !== params.projectId) {
         set.status = 403;
         return { error: "Project mismatch" };
+      }
+      if (dedicatedProjectId && !(await checkWriteAccess(dedicatedProjectId, request.method))) {
+        set.headers["cache-control"] = "no-store";
+        set.status = 403;
+        return { error: "Forbidden: write access requires admin or member role" };
       }
 
       // Body size guard (Elysia body parser already consumed, check serialized size)
@@ -268,6 +276,11 @@ export const sentryIngestPlugin = new Elysia({ prefix: "/api" })
 
       const raw = body as SentryEvent;
       const idempotencyKey = headers["idempotency-key"];
+      if (dedicatedProjectId && idempotencyKey === undefined) {
+        set.headers["cache-control"] = "no-store";
+        set.status = 400;
+        return { error: "Idempotency-Key is required for scoped intake" };
+      }
       if (idempotencyKey !== undefined) {
         set.headers["cache-control"] = "no-store";
         if (!eventIdPattern.test(idempotencyKey) || raw.event_id !== idempotencyKey) {
@@ -293,9 +306,9 @@ export const sentryIngestPlugin = new Elysia({ prefix: "/api" })
   )
   .get(
     "/:projectId/store/receipts/:eventId",
-    async ({ headers, params, set }) => {
+    async ({ headers, params, request, set }) => {
       set.headers["cache-control"] = "no-store";
-      const projectId = await authorizeProject(headers.authorization);
+      const projectId = scopedSentryProject(request) ?? await authorizeProject(headers.authorization);
       if (!projectId) {
         set.status = 401;
         return { error: "Invalid API key" };

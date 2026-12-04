@@ -37,6 +37,8 @@ const ConfigSchema = z.object({
   ADMIN_API_KEY: z.string().optional(),
   /** SHA-256 digests of project-bound trace metadata credentials. */
   OBSERVE_TRACE_READ_GRANTS: z.string().max(20_000).optional(),
+  /** SHA-256 digests of project-bound issue-list credentials. */
+  OBSERVE_ISSUE_READ_GRANTS: z.string().max(20_000).optional(),
   /** Staff UI Better Auth (same system as Admin/Post/Kit). Optional in tests. */
   BETTER_AUTH_SECRET: z.string().min(32).optional(),
   BETTER_AUTH_URL: z.string().url().default("http://localhost:8001"),
@@ -215,12 +217,7 @@ export function summarizeConfig(): ConfigSummary {
   for (const key of Object.keys(shape).sort()) {
     const fieldSchema = shape[key];
     if (!fieldSchema) continue; // unreachable under Record typing, satisfies noUncheckedIndexedAccess
-    const hasDefault = fieldSchema._def?.typeName === "ZodDefault";
-    // `.default()` schemas also report `isOptional() === true`. We want a
-    // strict "is this purely optional (no default)?" check, so we read it
-    // directly from the inner type via `safeParse(undefined)`.
-    const innerType = fieldSchema._def?.innerType;
-    const isPureOptional = !hasDefault && innerType?.safeParse(undefined).success === true;
+    const hasDefault = fieldSchema instanceof z.ZodDefault;
     const present = process.env[key] !== undefined;
 
     let status: ConfigFieldSummary["status"];
@@ -230,12 +227,7 @@ export function summarizeConfig(): ConfigSummary {
     } else if (hasDefault) {
       status = "default";
       defaulted.push(key);
-    } else if (isPureOptional) {
-      status = "missing";
-      missing.push(key);
     } else {
-      // Required with no default and absent → would have thrown at parse.
-      // Treat as missing for reporting completeness.
       status = "missing";
       missing.push(key);
     }

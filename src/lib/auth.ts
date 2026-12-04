@@ -2,55 +2,9 @@ import { eq } from "drizzle-orm";
 import { db } from "../store/db.js";
 import { projects } from "../store/schema.js";
 import { logger } from "./logger.js";
-import { isTraceReadKey } from "./trace-read-credential.js";
+import { isReservedReadKey } from "./scoped-read-credential.js";
 
-/**
- * Parse an API key from a raw Authorization header value.
- * Supports: Bearer, Basic (base64 "key:secret"), Sentry DSN, X-API-Key prefix, raw key.
- * Returns { apiKey } on success, null on failure.
- */
-export function resolveApiKey(raw: string | undefined): { apiKey: string } | null {
-  if (!raw) return null;
-
-  const trimmed = raw.trim();
-
-  // Bearer token
-  if (trimmed.startsWith("Bearer ")) {
-    const token = trimmed.slice(7).trim();
-    return token ? { apiKey: token } : null;
-  }
-
-  // Basic auth (format: "apikey:" or "apikey:secret")
-  if (trimmed.startsWith("Basic ")) {
-    try {
-      const decoded = Buffer.from(trimmed.slice(6), "base64").toString();
-      const colonIndex = decoded.indexOf(":");
-      const key = colonIndex === -1 ? decoded : decoded.slice(0, colonIndex);
-      return key ? { apiKey: key } : null;
-    } catch {
-      return null;
-    }
-  }
-
-  // Sentry DSN format: "Sentry sentry_key=xxx, sentry_version=..."
-  if (trimmed.startsWith("Sentry ")) {
-    const match = trimmed.match(/sentry_key="?([^",\s]+)/);
-    return match?.[1] ? { apiKey: match[1] } : null;
-  }
-
-  // X-API-Key prefix (used by some SDKs in Authorization header)
-  if (trimmed.startsWith("X-API-Key ")) {
-    const key = trimmed.slice(10).trim();
-    return key ? { apiKey: key } : null;
-  }
-
-  // Raw key (no spaces, no known prefix)
-  if (!trimmed.includes(" ")) {
-    return trimmed ? { apiKey: trimmed } : null;
-  }
-
-  return null;
-}
+export { resolveApiKey } from "./auth-key.js";
 
 // ── LRU cache (apiKey -> projectId) ───────────────────────────────────────
 const CACHE_TTL_MS = 60_000;
@@ -111,7 +65,7 @@ function tenantCacheSet(tenantId: string, projectId: string | null): void {
  * Returns { projectId } on success, null if key is invalid.
  */
 export async function lookupProject(apiKey: string): Promise<{ projectId: string } | null> {
-  if (isTraceReadKey(apiKey)) return null;
+  if (isReservedReadKey(apiKey)) return null;
   const cached = cacheGet(apiKey);
   if (cached) return { projectId: cached };
 
@@ -185,6 +139,7 @@ export async function lookupProjectByTenantId(
  * Hash an API key and return { hash, prefix } for storage.
  */
 export async function hashApiKey(apiKey: string): Promise<{ hash: string; prefix: string }> {
+  if (isReservedReadKey(apiKey)) throw new Error("Scoped read keys cannot be stored as project API keys");
   const hash = await Bun.password.hash(apiKey, "bcrypt");
   const prefix = apiKey.slice(0, 8);
   return { hash, prefix };

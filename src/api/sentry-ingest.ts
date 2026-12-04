@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
+import { and, eq } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 import { z } from "zod";
-import { groupEvent } from "../ingestion/grouper.js";
+import { groupEvent, groupEventInTransaction } from "../ingestion/grouper.js";
 import type { SentryEvent } from "../ingestion/sentry-parser.js";
 import {
   extractBreadcrumbs,
@@ -9,7 +11,7 @@ import {
 } from "../ingestion/sentry-parser.js";
 import { lookupProject, resolveApiKey } from "../lib/auth.js";
 import { db } from "../store/db.js";
-import { events } from "../store/schema.js";
+import { events, sentryIngestReceipts } from "../store/schema.js";
 
 const MAX_BODY_BYTES = 5 * 1024 * 1024; // 5MB
 const MAX_CONTEXT_BYTES = 64 * 1024; // 64KB hard cap on stored per-event context jsonb
@@ -156,23 +158,83 @@ async function authorizeProject(authHeader: string | undefined): Promise<string 
   return project?.projectId ?? null;
 }
 
-async function ingestEvent(projectId: string, parsed: ReturnType<typeof parseSentryEvent>) {
-  const { issueId } = await groupEvent(projectId, parsed);
+const explicitSentryLevel = z.enum(["fatal", "error", "warning", "log", "info", "debug"]);
 
-  await db.insert(events).values({
+type ParsedEvent = ReturnType<typeof parseSentryEvent>;
+
+function storedEvent(
+  projectId: string,
+  issueId: string,
+  parsed: ParsedEvent,
+  level = parsed.type === "exception" ? "error" : "info",
+): typeof events.$inferInsert {
+  return {
     issueId,
     projectId,
     message: parsed.message,
     exceptionType: parsed.exception?.type ?? null,
     stackTrace: parsed.exception?.stacktrace ? JSON.stringify(parsed.exception.stacktrace) : null,
-    level: parsed.type === "exception" ? "error" : "info",
+    level,
     tags: Object.keys(parsed.tags).length > 0 ? parsed.tags : null,
     context: buildEventContext(parsed),
     fingerprint: parsed.eventId,
     sdk: parsed.sdk ? `${parsed.sdk.name}@${parsed.sdk.version}` : null,
-  });
+  };
+}
 
+async function ingestEvent(projectId: string, parsed: ParsedEvent) {
+  const { issueId } = await groupEvent(projectId, parsed);
+  await db.insert(events).values(storedEvent(projectId, issueId, parsed));
   return { id: parsed.eventId };
+}
+
+const eventIdPattern = /^[0-9a-f]{32}$/;
+
+function receiptScope(projectId: string, eventId: string) {
+  return and(
+    eq(sentryIngestReceipts.projectId, projectId),
+    eq(sentryIngestReceipts.eventId, eventId),
+  );
+}
+
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
+  if (value !== null && typeof value === "object") {
+    const entries = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([key, child]) => `${JSON.stringify(key)}:${stableJson(child)}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+async function ingestEventOnce(projectId: string, eventId: string, raw: SentryEvent) {
+  const requestedHash = createHash("sha256").update(stableJson(raw)).digest("hex");
+  return db.transaction(async (tx) => {
+    const [claimed] = await tx
+      .insert(sentryIngestReceipts)
+      .values({ projectId, eventId, payloadSha256: requestedHash })
+      .onConflictDoNothing()
+      .returning({ payloadSha256: sentryIngestReceipts.payloadSha256 });
+    if (!claimed) {
+      // The uniqueness check waits for a concurrent claim to commit or roll back.
+      // Under READ COMMITTED this subsequent SELECT sees the committed receipt.
+      const [receipt] = await tx
+        .select({ payloadSha256: sentryIngestReceipts.payloadSha256 })
+        .from(sentryIngestReceipts)
+        .where(receiptScope(projectId, eventId))
+        .limit(1);
+      if (!receipt) throw new Error("Sentry ingestion receipt disappeared");
+      return receipt.payloadSha256 === requestedHash
+        ? { id: eventId, payloadSha256: requestedHash }
+        : null;
+    }
+    const parsed = parseSentryEvent(raw);
+    const { issueId } = await groupEventInTransaction(tx, projectId, parsed);
+    const level = explicitSentryLevel.safeParse(raw.level);
+    await tx
+      .insert(events)
+      .values(storedEvent(projectId, issueId, parsed, level.success ? level.data : undefined));
+    return { id: eventId, payloadSha256: requestedHash };
+  });
 }
 
 export const sentryIngestPlugin = new Elysia({ prefix: "/api" })
@@ -205,6 +267,20 @@ export const sentryIngestPlugin = new Elysia({ prefix: "/api" })
       }
 
       const raw = body as SentryEvent;
+      const idempotencyKey = headers["idempotency-key"];
+      if (idempotencyKey !== undefined) {
+        set.headers["cache-control"] = "no-store";
+        if (!eventIdPattern.test(idempotencyKey) || raw.event_id !== idempotencyKey) {
+          set.status = 400;
+          return { error: "Idempotency-Key must match the lowercase 32-hex event_id" };
+        }
+        const receipt = await ingestEventOnce(authorizedProjectId, idempotencyKey, raw);
+        if (!receipt) {
+          set.status = 409;
+          return { error: "Idempotency-Key payload mismatch" };
+        }
+        return receipt;
+      }
       const parsed = parseSentryEvent(raw);
       const insertResult = await ingestEvent(authorizedProjectId, parsed);
 
@@ -214,6 +290,36 @@ export const sentryIngestPlugin = new Elysia({ prefix: "/api" })
       params: t.Object({ projectId: t.String() }),
       body: t.Any(),
     },
+  )
+  .get(
+    "/:projectId/store/receipts/:eventId",
+    async ({ headers, params, set }) => {
+      set.headers["cache-control"] = "no-store";
+      const projectId = await authorizeProject(headers.authorization);
+      if (!projectId) {
+        set.status = 401;
+        return { error: "Invalid API key" };
+      }
+      if (projectId !== params.projectId) {
+        set.status = 403;
+        return { error: "Project mismatch" };
+      }
+      if (!eventIdPattern.test(params.eventId)) {
+        set.status = 400;
+        return { error: "Invalid event_id" };
+      }
+      const [receipt] = await db
+        .select({ payloadSha256: sentryIngestReceipts.payloadSha256 })
+        .from(sentryIngestReceipts)
+        .where(receiptScope(projectId, params.eventId))
+        .limit(1);
+      if (!receipt) {
+        set.status = 404;
+        return { error: "Receipt not found" };
+      }
+      return { id: params.eventId, payloadSha256: receipt.payloadSha256 };
+    },
+    { params: t.Object({ projectId: t.String(), eventId: t.String() }) },
   )
   .post(
     "/:projectId/envelope",

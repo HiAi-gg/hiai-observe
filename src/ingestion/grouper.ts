@@ -37,59 +37,63 @@ function buildTitle(event: ParsedEvent): string {
   return msg.length > 140 ? `${msg.slice(0, 140)}…` : msg;
 }
 
-/**
- * Find or create an issue by fingerprint. Returns issue_id.
- * Uses a transaction with FOR UPDATE to prevent race conditions on concurrent inserts.
- */
+type IngestTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
 export async function groupEvent(
   projectId: string,
   event: ParsedEvent,
 ): Promise<{ issueId: string; isNew: boolean }> {
+  return db.transaction((tx) => groupEventInTransaction(tx, projectId, event));
+}
+
+export async function groupEventInTransaction(
+  tx: IngestTransaction,
+  projectId: string,
+  event: ParsedEvent,
+): Promise<{ issueId: string; isNew: boolean }> {
   const fingerprint = buildFingerprint(event);
+  // Lock the row if it exists to prevent concurrent duplicate inserts
+  const [existing] = await tx
+    .select({ id: issues.id })
+    .from(issues)
+    .where(and(eq(issues.projectId, projectId), eq(issues.fingerprint, fingerprint)))
+    .limit(1)
+    .for("update");
 
-  return db.transaction(async (tx) => {
-    // Lock the row if it exists to prevent concurrent duplicate inserts
-    const [existing] = await tx
-      .select({ id: issues.id })
-      .from(issues)
-      .where(and(eq(issues.projectId, projectId), eq(issues.fingerprint, fingerprint)))
-      .limit(1)
-      .for("update");
-
-    if (existing) {
-      await tx
-        .update(issues)
-        .set({
-          count: sql`${issues.count} + 1`,
-          lastSeen: new Date(),
-          metadata: {
-            lastMessage: event.message,
-            lastEnvironment: event.environment,
-          },
-        })
-        .where(eq(issues.id, existing.id));
-
-      return { issueId: existing.id, isNew: false };
-    }
-
-    const title = buildTitle(event);
-
-    const [inserted] = await tx
-      .insert(issues)
-      .values({
-        projectId,
-        title,
-        type: event.type,
-        fingerprint,
-        status: "unresolved",
-        count: 1,
+  if (existing) {
+    await tx
+      .update(issues)
+      .set({
+        count: sql`${issues.count} + 1`,
+        lastSeen: new Date(),
         metadata: {
           lastMessage: event.message,
           lastEnvironment: event.environment,
         },
       })
-      .returning({ id: issues.id });
+      .where(eq(issues.id, existing.id));
 
-    return { issueId: inserted!.id, isNew: true };
-  });
+    return { issueId: existing.id, isNew: false };
+  }
+
+  const title = buildTitle(event);
+
+  const [inserted] = await tx
+    .insert(issues)
+    .values({
+      projectId,
+      title,
+      type: event.type,
+      fingerprint,
+      status: "unresolved",
+      count: 1,
+      metadata: {
+        lastMessage: event.message,
+        lastEnvironment: event.environment,
+      },
+    })
+    .returning({ id: issues.id });
+
+  if (!inserted) throw new Error("Observe issue insert returned no row");
+  return { issueId: inserted.id, isNew: true };
 }

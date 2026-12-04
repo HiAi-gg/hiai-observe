@@ -1,4 +1,4 @@
-import { isReservedReadKey } from "./scoped-read-credential.js";
+import { isReservedRouteKey } from "./scoped-route-credential.js";
 
 /**
  * Parse an API key from a raw Authorization header value.
@@ -48,9 +48,9 @@ export function resolveApiKey(raw: string | undefined): { apiKey: string } | nul
   return null;
 }
 
-export function hasReservedReadCredential(request: Request): boolean {
+export function hasReservedRouteCredential(request: Request): boolean {
   const header = resolveApiKey(request.headers.get("authorization") ?? undefined)?.apiKey;
   const apiKey = request.headers.get("x-api-key")?.trim();
-  return (header !== undefined && isReservedReadKey(header)) ||
-    (apiKey !== undefined && isReservedReadKey(apiKey));
+  return (header !== undefined && isReservedRouteKey(header)) ||
+    (apiKey !== undefined && isReservedRouteKey(apiKey));
 }

@@ -12,7 +12,7 @@
  */
 import { createHash, timingSafeEqual } from "node:crypto";
 import { config } from "./config.js";
-import { isReservedReadKey } from "./scoped-read-credential.js";
+import { isReservedRouteKey } from "./scoped-route-credential.js";
 
 export type AdminKeyCheckResult = { ok: true } | { ok: false; status: number; error: string };
 
@@ -50,7 +50,7 @@ export function requireAdminKey(headers: Record<string, string | undefined>): Ad
   }
 
   try {
-    if (isReservedReadKey(token) || !tokensMatch(token, adminKey)) {
+    if (isReservedRouteKey(token) || !tokensMatch(token, adminKey)) {
       return { ok: false, status: 401, error: "Invalid admin API key" };
     }
   } catch {

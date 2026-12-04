@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { config } from "./config.js";
-import { matchesReadGrant } from "./scoped-read-credential.js";
+import { matchesProjectGrant } from "./scoped-route-credential.js";
 
 const keyPattern = /^oir_[a-f0-9]{64}$/;
 const decimal = (minimum: number, maximum: number) => z.string().regex(/^(0|[1-9][0-9]{0,4})$/)
@@ -38,7 +38,7 @@ export function authorizeIssueRead(request: Request, key: string):
     return { status: 400, error: "Exact projectId and bounded issue filters are required" };
   }
 
-  if (!matchesReadGrant(config.OBSERVE_ISSUE_READ_GRANTS, key, validated.data.projectId)) {
+  if (!matchesProjectGrant(config.OBSERVE_ISSUE_READ_GRANTS, key, validated.data.projectId)) {
     return { status: 403, error: "Issue read access denied" };
   }
   return { query: validated.data };

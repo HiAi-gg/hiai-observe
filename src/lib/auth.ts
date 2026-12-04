@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { db } from "../store/db.js";
 import { projects } from "../store/schema.js";
 import { logger } from "./logger.js";
-import { isReservedReadKey } from "./scoped-read-credential.js";
+import { isReservedRouteKey } from "./scoped-route-credential.js";
 
 export { resolveApiKey } from "./auth-key.js";
 
@@ -65,7 +65,7 @@ function tenantCacheSet(tenantId: string, projectId: string | null): void {
  * Returns { projectId } on success, null if key is invalid.
  */
 export async function lookupProject(apiKey: string): Promise<{ projectId: string } | null> {
-  if (isReservedReadKey(apiKey)) return null;
+  if (isReservedRouteKey(apiKey)) return null;
   const cached = cacheGet(apiKey);
   if (cached) return { projectId: cached };
 
@@ -139,7 +139,10 @@ export async function lookupProjectByTenantId(
  * Hash an API key and return { hash, prefix } for storage.
  */
 export async function hashApiKey(apiKey: string): Promise<{ hash: string; prefix: string }> {
-  if (isReservedReadKey(apiKey)) throw new Error("Scoped read keys cannot be stored as project API keys");
+  if (isReservedRouteKey(apiKey)) {
+    const type = apiKey.startsWith("osi_") ? "intake" : "read";
+    throw new Error(`Scoped ${type} keys cannot be stored as project API keys`);
+  }
   const hash = await Bun.password.hash(apiKey, "bcrypt");
   const prefix = apiKey.slice(0, 8);
   return { hash, prefix };

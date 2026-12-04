@@ -1,14 +1,10 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { config } from "./config.js";
+import { matchesReadGrant } from "./scoped-read-credential.js";
 
 const keyPattern = /^otr_[a-f0-9]{64}$/;
 const traceIdPattern = /^(?!0{32}$)[a-f0-9]{32}$/;
 const projectIdSchema = z.string().uuid();
-const grantsSchema = z.array(z.object({
-  projectId: projectIdSchema,
-  sha256: z.string().regex(/^[a-f0-9]{64}$/),
-}).strict()).max(100);
 
 export function isTraceReadKey(key: string): boolean {
   return keyPattern.test(key);
@@ -42,13 +38,6 @@ export function authorizeTraceRead(request: Request, key: string):
     return { status: 400, error: "Exact projectId and traceId are required" };
   }
 
-  try {
-    const grants = grantsSchema.parse(JSON.parse(config.OBSERVE_TRACE_READ_GRANTS ?? "[]"));
-    const hash = createHash("sha256").update(key).digest();
-    const matches = grants.filter((grant) => timingSafeEqual(hash, Buffer.from(grant.sha256, "hex")));
-    if (matches.length === 1 && matches[0]?.projectId === projectId) return { projectId, traceId };
-  } catch {
-    // Invalid configuration must not grant access or disclose digest details.
-  }
+  if (matchesReadGrant(config.OBSERVE_TRACE_READ_GRANTS, key, projectId)) return { projectId, traceId };
   return { status: 403, error: "Trace read access denied" };
 }

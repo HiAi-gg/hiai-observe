@@ -1,6 +1,8 @@
 import type { Context } from "elysia";
 import { adminKeyFromRequest } from "../lib/admin-auth.js";
 import { lookupProject, resolveApiKey } from "../lib/auth.js";
+import { hasReservedReadCredential } from "../lib/auth-key.js";
+import { isIssueReadRoute, issueReadKeyFromRequest } from "../lib/issue-read-credential.js";
 import { checkWriteAccess } from "../lib/rbac.js";
 import { isTraceReadRoute, traceReadKeyFromRequest } from "../lib/trace-read-credential.js";
 
@@ -63,7 +65,7 @@ export async function resolveProjectId(request: Request): Promise<string | undef
   const url = new URL(request.url);
   const path = url.pathname;
 
-  if (shouldSkipAuth(path, request.method)) {
+  if (shouldSkipAuth(path, request.method) || hasReservedReadCredential(request)) {
     return undefined;
   }
 
@@ -91,12 +93,21 @@ export async function authGuard({
   const url = new URL(request.url);
   const path = url.pathname;
 
-  if (shouldSkipAuth(path, request.method)) {
-    return undefined;
+  if (hasReservedReadCredential(request)) {
+    // The exact list handlers verify their dedicated bearer and grant.
+    if (!request.headers.has("x-api-key") && (
+      (isIssueReadRoute(request) && issueReadKeyFromRequest(request)) ||
+      (isTraceReadRoute(request) && traceReadKeyFromRequest(request))
+    )) return undefined;
+    const traceDetailRequest = request.method === "GET" && path.startsWith("/api/traces/") &&
+      traceReadKeyFromRequest(request) !== null;
+    return new Response(JSON.stringify({ error: traceDetailRequest ? "Unauthorized" : "Scoped read access denied" }), {
+      status: traceDetailRequest ? 401 : 403,
+      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+    });
   }
 
-  // The trace list handler authenticates the dedicated metadata credential.
-  if (isTraceReadRoute(request) && traceReadKeyFromRequest(request)) return undefined;
+  if (shouldSkipAuth(path, request.method)) return undefined;
 
   // Instance admin key is a valid alternative to a project API key.
   if (adminKeyFromRequest(request).ok) {

@@ -1,5 +1,6 @@
 import { and, count, desc, eq, ilike } from "drizzle-orm";
 import { Elysia, t } from "elysia";
+import { authorizeIssueRead, issueReadKeyFromRequest } from "../lib/issue-read-credential.js";
 import { parseLimit, parseOffset } from "../lib/pagination.js";
 import { applyScope, assertResourceProject, isScope } from "../lib/project-scope.js";
 import { checkDeleteAccess, denyIfCannotDelete } from "../lib/rbac.js";
@@ -10,14 +11,21 @@ export const issuesPlugin = new Elysia({ prefix: "/api" })
   .get(
     "/issues",
     async ({ query, request, set }) => {
-      const scope = await applyScope({
+      const issueKey = issueReadKeyFromRequest(request);
+      const read = issueKey ? authorizeIssueRead(request, issueKey) : undefined;
+      if (read) set.headers["cache-control"] = "private, no-store";
+      if (read && "status" in read) {
+        set.status = read.status;
+        return { error: read.error };
+      }
+      const scope = read ? { projectId: read.query.projectId, admin: false } : await applyScope({
         request,
         query: query as Record<string, unknown>,
         set,
       });
       if (!isScope(scope)) return scope;
 
-      const { status, search, environment, level, limit = "50", offset = "0" } = query;
+      const { status, search, environment, level, limit = "50", offset = "0" } = read?.query ?? query;
       const lim = parseLimit(limit);
       const off = parseOffset(offset);
 
@@ -36,8 +44,16 @@ export const issuesPlugin = new Elysia({ prefix: "/api" })
 
       const where = conditions.length > 0 ? and(...conditions) : undefined;
 
+      const list = read ? db.select({
+        id: issues.id,
+        projectId: issues.projectId,
+        status: issues.status,
+        count: issues.count,
+        lastSeen: issues.lastSeen,
+        fingerprint: issues.fingerprint,
+      }) : db.select();
       const [rows, total] = await Promise.all([
-        db.select().from(issues).where(where).orderBy(desc(issues.lastSeen)).limit(lim).offset(off),
+        list.from(issues).where(where).orderBy(desc(issues.lastSeen)).limit(lim).offset(off),
         db.select({ value: count() }).from(issues).where(where),
       ]);
 

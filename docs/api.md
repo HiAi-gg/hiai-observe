@@ -114,6 +114,12 @@ curl -X POST http://localhost:8001/api/YOUR_PROJECT_ID/store \
   -d '{"message":"Something broke","exception":{"values":[{"type":"Error","value":"oops","stacktrace":{"frames":[{"filename":"app.ts","function":"main","lineno":42,"in_app":true}]}}]}}'
 ```
 
+### Idempotent JSON store and receipt lookup
+
+Send `Idempotency-Key` on `POST /api/:projectId/store` to opt in. Its value must be the same lowercase 32-character hexadecimal ID as the JSON `event_id`. An accepted request or identical replay returns HTTP 200 with `{ "id": "...", "payloadSha256": "..." }`. The SHA-256 covers the parsed JSON serialized compactly with recursively sorted object keys and preserved array order. A different payload under the same project and event ID returns HTTP 409. The receipt, event and issue update commit together. A valid explicit Sentry `level` is preserved on the event in this mode.
+
+`GET /api/:projectId/store/receipts/:eventId` returns the same receipt using the native project API key. An absent receipt returns HTTP 404 with `{ "error": "Receipt not found" }`. An invalid event ID returns HTTP 400. An authenticated key for another project returns HTTP 403. The receipt identifies committed ingestion, even if configured retention later removes the event. The legacy store response for requests without an idempotency key and the envelope format are unchanged.
+
 ### POST /api/:projectId/envelope
 
 Accepts Sentry SDK envelope format (SDK v7+). One or more events separated by newline-delimited JSON headers.

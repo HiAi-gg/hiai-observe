@@ -6,6 +6,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   real,
   text,
   timestamp,
@@ -105,6 +106,18 @@ export const events = pgTable(
     index("events_project_created_idx").on(t.projectId, t.createdAt),
     index("events_level_idx").on(t.level),
   ],
+);
+
+export const sentryIngestReceipts = pgTable(
+  "sentry_ingest_receipts",
+  {
+    projectId: uuid("project_id")
+      .references(() => projects.id, { onDelete: "cascade" })
+      .notNull(),
+    eventId: varchar("event_id", { length: 32 }).notNull(),
+    payloadSha256: varchar("payload_sha256", { length: 64 }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.eventId] })],
 );
 
 export const issues = pgTable(

@@ -1,7 +1,7 @@
 <script lang="ts">
-import { getProjects, getTraces, type Trace } from "$lib/api";
-import BarChart from "$lib/components/BarChart.svelte";
-import { formatDuration, timeAgo } from "$lib/utils";
+import { getProjects, getTraces, type Trace } from "#lib/api.js";
+import BarChart from "#lib/components/BarChart.svelte";
+import { formatDuration, timeAgo } from "#lib/utils.js";
 
 let traces = $state<Trace[]>([]);
 let total = $state(0);

@@ -6,7 +6,7 @@ import {
   getStatusPage,
   type Incident,
   type StatusPageData,
-} from "$lib/api";
+} from "#lib/api.js";
 
 let slug = $state(page.url.searchParams.get("slug") || "");
 let data = $state<StatusPageData | null>(null);

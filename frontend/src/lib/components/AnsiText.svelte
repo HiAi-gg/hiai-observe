@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { parseAnsi } from "$lib/ansi";
+  import { parseAnsi } from "#lib/ansi.js";
 
   interface Props {
     text: string;

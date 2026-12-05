@@ -6,11 +6,11 @@ import {
   getGpuStats,
   getHostStats,
   type HostStats,
-} from "$lib/api";
-import { drawTimeSeriesChart } from "$lib/chart-utils";
-import TimeSeriesChart from "$lib/components/TimeSeriesChart.svelte";
-import { apiKey } from "$lib/stores.svelte";
-import { formatBytes } from "$lib/utils";
+} from "#lib/api.js";
+import { drawTimeSeriesChart } from "#lib/chart-utils.js";
+import TimeSeriesChart from "#lib/components/TimeSeriesChart.svelte";
+import { apiKey } from "#lib/stores.svelte.js";
+import { formatBytes } from "#lib/utils.js";
 
 let containers = $state<ContainerStats[]>([]);
 let host = $state<HostStats | null>(null);

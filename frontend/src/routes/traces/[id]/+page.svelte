@@ -1,8 +1,8 @@
 <script lang="ts">
 import { page } from "$app/state";
-import StatusBadge from "$lib/adapters/StatusBadgeAdapter.svelte";
-import { getTrace, type TraceDetail, type TraceSpan } from "$lib/api";
-import { formatDuration } from "$lib/utils";
+import StatusBadge from "#lib/adapters/StatusBadgeAdapter.svelte";
+import { getTrace, type TraceDetail, type TraceSpan } from "#lib/api.js";
+import { formatDuration } from "#lib/utils.js";
 
 let trace = $state<TraceDetail | null>(null);
 let loading = $state(true);

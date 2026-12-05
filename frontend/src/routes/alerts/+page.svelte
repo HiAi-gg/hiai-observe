@@ -7,8 +7,8 @@ import {
   type Project,
   testNotificationChannel,
   updateNotificationConfig,
-} from "$lib/api";
-import { currentProject, showToast } from "$lib/stores.svelte";
+} from "#lib/api.js";
+import { currentProject, showToast } from "#lib/stores.svelte.js";
 
 interface ConfigField {
   key: string;

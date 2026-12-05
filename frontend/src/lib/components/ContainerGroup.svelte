@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { LogEntry } from "$lib/api";
+import type { LogEntry } from "#lib/api.js";
 
 let {
   logs = [],
@@ -21,7 +21,7 @@ let {
   ansiToHtml: (text: string) => string;
 } = $props();
 
-import { highlightJson, isJson, isStackTrace, stripAnsi } from "$lib/utils";
+import { highlightJson, isJson, isStackTrace, stripAnsi } from "#lib/utils.js";
 
 interface ContainerGroup {
   name: string;

@@ -10,15 +10,24 @@
  * - key not yet present   -> creates an admin project with apiKeyHash + keyPrefix
  */
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Bun.password used by hashApiKey / lookupProject
-(globalThis as any).Bun = {
-  password: {
-    verify: vi.fn().mockResolvedValue(true),
-    hash: vi.fn().mockResolvedValue("$2b$10$bootstraphash"),
-  },
-};
+const passwordHash = "$2b$10$bootstraphash";
+if (typeof Bun === "undefined") {
+  vi.stubGlobal("Bun", {
+    password: {
+      verify: vi.fn().mockResolvedValue(true),
+      hash: vi.fn().mockResolvedValue(passwordHash),
+    },
+  });
+} else {
+  vi.spyOn(Bun.password, "verify").mockResolvedValue(true);
+  vi.spyOn(Bun.password, "hash").mockResolvedValue(passwordHash);
+}
+afterAll(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 // Mock DB: select chain (for lookupProject) + insert chain (for create)
 const selectChain = {
@@ -76,7 +85,7 @@ describe("ensureBootstrapProject", () => {
 
     expect(db.insert).toHaveBeenCalledTimes(1);
     const inserted = insertChain.values.mock.calls[0][0];
-    expect(inserted.apiKeyHash).toBe("$2b$10$bootstraphash");
+    expect(inserted.apiKeyHash).toBe(passwordHash);
     expect(inserted.keyPrefix).toBe("ho_brand"); // first 8 chars
     expect(inserted.apiRole).toBe("admin");
     expect(inserted.apiKey).toBeUndefined(); // never store plaintext

@@ -1,5 +1,5 @@
 <script lang="ts">
-import ConfirmDialog from "$lib/adapters/ConfirmDialogAdapter.svelte";
+import ConfirmDialog from "#lib/adapters/ConfirmDialogAdapter.svelte";
 import {
   type AlertRule,
   createAlert,
@@ -10,8 +10,8 @@ import {
   getProjects,
   type Project,
   rotateApiKey,
-} from "$lib/api";
-import { apiKey, currentProject, showToast } from "$lib/stores.svelte";
+} from "#lib/api.js";
+import { apiKey, currentProject, showToast } from "#lib/stores.svelte.js";
 
 let alerts = $state<AlertRule[]>([]);
 let projects = $state<Project[]>([]);

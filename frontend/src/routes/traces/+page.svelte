@@ -1,9 +1,9 @@
 <script lang="ts">
 import { goto } from "$app/navigation";
-import Pagination from "$lib/adapters/PaginationAdapter.svelte";
-import StatusBadge from "$lib/adapters/StatusBadgeAdapter.svelte";
-import { getTraces, type Trace } from "$lib/api";
-import { formatDuration, timeAgo } from "$lib/utils";
+import Pagination from "#lib/adapters/PaginationAdapter.svelte";
+import StatusBadge from "#lib/adapters/StatusBadgeAdapter.svelte";
+import { getTraces, type Trace } from "#lib/api.js";
+import { formatDuration, timeAgo } from "#lib/utils.js";
 
 let traces = $state<Trace[]>([]);
 let total = $state(0);

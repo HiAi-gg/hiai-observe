@@ -1,7 +1,7 @@
 <script lang="ts">
-import { type DashboardData, getDashboard } from "$lib/api";
-import LiveIndicator from "$lib/components/LiveIndicator.svelte";
-import { wsManager } from "$lib/ws";
+import { type DashboardData, getDashboard } from "#lib/api.js";
+import LiveIndicator from "#lib/components/LiveIndicator.svelte";
+import { wsManager } from "#lib/ws.js";
 
 let data = $state<DashboardData | null>(null);
 let error = $state<string | null>(null);

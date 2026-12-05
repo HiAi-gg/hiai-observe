@@ -1,6 +1,6 @@
 <script lang="ts">
-import { getNotificationChannels, testAllAlerts, updateNotificationConfig } from "$lib/api";
-import { currentProject } from "$lib/stores.svelte";
+import { getNotificationChannels, testAllAlerts, updateNotificationConfig } from "#lib/api.js";
+import { currentProject } from "#lib/stores.svelte.js";
 
 let channels = $state<
   Array<{

@@ -1,6 +1,6 @@
 <script lang="ts">
-import { getTraces, type Trace } from "$lib/api";
-import PieChart from "$lib/components/PieChart.svelte";
+import { getTraces, type Trace } from "#lib/api.js";
+import PieChart from "#lib/components/PieChart.svelte";
 
 let loading = $state(true);
 let error = $state<string | null>(null);

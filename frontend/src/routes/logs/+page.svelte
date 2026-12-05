@@ -11,12 +11,12 @@ import {
   type LogStats,
   type LogVolumeBucket,
   type SavedSearch,
-} from "$lib/api";
-import AnsiText from "$lib/components/AnsiText.svelte";
-import LiveIndicator from "$lib/components/LiveIndicator.svelte";
-import { apiKey } from "$lib/stores.svelte";
-import { debounce, highlightJson, isJson, isStackTrace, stripAnsi } from "$lib/utils";
-import { wsManager } from "$lib/ws";
+} from "#lib/api.js";
+import AnsiText from "#lib/components/AnsiText.svelte";
+import LiveIndicator from "#lib/components/LiveIndicator.svelte";
+import { apiKey } from "#lib/stores.svelte.js";
+import { debounce, highlightJson, isJson, isStackTrace, stripAnsi } from "#lib/utils.js";
+import { wsManager } from "#lib/ws.js";
 
 const MAX_LIVE_LOGS = 1000;
 const PAGE_SIZE = 100;

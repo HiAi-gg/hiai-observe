@@ -5,14 +5,16 @@
  * - Public paths bypass auth
  */
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Mock Bun.password.verify for bcrypt checks
-vi.stubGlobal("Bun", {
-  password: {
-    verify: vi.fn().mockResolvedValue(true),
-    hash: vi.fn().mockResolvedValue("$2b$10$mockedhash"),
-  },
+if (typeof Bun === "undefined") {
+  vi.stubGlobal("Bun", { password: { verify: vi.fn().mockResolvedValue(true) } });
+} else {
+  vi.spyOn(Bun.password, "verify").mockResolvedValue(true);
+}
+afterAll(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 // Mock DB before importing auth module
@@ -28,14 +30,6 @@ vi.mock("../../src/store/db.js", () => {
     },
   };
 });
-
-// Mock Bun.password.verify to return true for test keys
-const _originalVerify = globalThis.Bun?.password?.verify;
-if (typeof globalThis.Bun === "undefined") (globalThis as any).Bun = {};
-(globalThis as any).Bun.password = {
-  verify: vi.fn().mockResolvedValue(true),
-  hash: vi.fn().mockResolvedValue("$2b$10$fakehash"),
-};
 
 const { resolveApiKey } = await import("../../src/lib/auth.js");
 const { isPublicPath } = await import("../../src/middleware/auth.js");

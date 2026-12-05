@@ -6,8 +6,8 @@ import {
   getMonitorGroups,
   getMonitors,
   type Monitor,
-} from "$lib/api";
-import { currentProject } from "$lib/stores.svelte";
+} from "#lib/api.js";
+import { currentProject } from "#lib/stores.svelte.js";
 
 let monitors = $state<Monitor[]>([]);
 let loading = $state(true);

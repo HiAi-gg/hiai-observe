@@ -3,9 +3,9 @@ import "../app.css";
 import { goto } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { page } from "$app/state";
-import Toast from "$lib/adapters/ToastAdapter.svelte";
-import { getProjects, type Project } from "$lib/api";
-import { currentProject, darkMode, dismissToast, getToasts, sidebarOpen } from "$lib/stores.svelte";
+import Toast from "#lib/adapters/ToastAdapter.svelte";
+import { getProjects, type Project } from "#lib/api.js";
+import { currentProject, darkMode, dismissToast, getToasts, sidebarOpen } from "#lib/stores.svelte.js";
 
 let { children } = $props();
 

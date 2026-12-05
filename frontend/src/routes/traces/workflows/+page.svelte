@@ -1,6 +1,6 @@
 <script lang="ts">
-import { getTraces, type Trace } from "$lib/api";
-import { formatDuration, timeAgo } from "$lib/utils";
+import { getTraces, type Trace } from "#lib/api.js";
+import { formatDuration, timeAgo } from "#lib/utils.js";
 
 let traces = $state<Trace[]>([]);
 let total = $state(0);

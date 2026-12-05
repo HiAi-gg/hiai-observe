@@ -1,13 +1,10 @@
 /// <reference types="vitest/config" />
 
+import adapter from "@sveltejs/adapter-static";
 import { sveltekit } from "@sveltejs/kit/vite";
+import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, type Plugin } from "vite";
-
-// Read API key from the project root .env at config load time.
-// This is the same env value the backend (`HIAI_OBSERVE_API_KEY`) uses,
-// so the frontend can pre-fill the apiKey store from build-time config.
-const hiaiApiKey = process.env.HIAI_OBSERVE_API_KEY || "";
 
 /**
  * SvelteKit's pipeline runs Svelte's own compiler for `.svelte.ts` files,
@@ -16,12 +13,17 @@ const hiaiApiKey = process.env.HIAI_OBSERVE_API_KEY || "";
  * with the build-time value. The plugin only touches the modules that
  * reference the placeholder, so it's safe to register globally.
  */
-function hiaiDefinePlugin(apiKey: string): Plugin {
+function hiaiDefinePlugin(): Plugin {
   const placeholder = "__HIAI_OBSERVE_API_KEY__";
-  const replacement = JSON.stringify(apiKey);
+  let replacement = JSON.stringify("");
   return {
     name: "hiai-observe-api-key-define",
     enforce: "post",
+    config(_config, { command, isPreview, mode }) {
+      const localDevelopment = command === "serve" && !isPreview && mode === "development";
+      replacement = JSON.stringify(localDevelopment ? (process.env.HIAI_OBSERVE_API_KEY ?? "") : "");
+      return { define: { [placeholder]: replacement } };
+    },
     transform(code) {
       if (!code.includes(placeholder)) return null;
       return {
@@ -33,13 +35,32 @@ function hiaiDefinePlugin(apiKey: string): Plugin {
 }
 
 const LAN_UI_BASE = "/hiai-observe";
+function isBasePath(value: string): value is "" | `/${string}` {
+  return value === "" || (value.startsWith("/") && !value.startsWith("//"));
+}
+const kitBase =
+  process.env.PUBLIC_BASE_PATH ?? (process.env.NODE_ENV === "development" ? LAN_UI_BASE : "");
+if (!isBasePath(kitBase)) {
+  throw new Error("PUBLIC_BASE_PATH must be empty or an absolute path");
+}
 const BASE = (process.env.PUBLIC_BASE_PATH ?? LAN_UI_BASE).replace(/\/$/, "");
 
 export default defineConfig({
-  plugins: [tailwindcss(), sveltekit(), hiaiDefinePlugin(hiaiApiKey)],
-  define: {
-    __HIAI_OBSERVE_API_KEY__: JSON.stringify(hiaiApiKey),
-  },
+  plugins: [
+    tailwindcss(),
+    sveltekit({
+      preprocess: vitePreprocess(),
+      adapter: adapter({
+        pages: "build",
+        assets: "build",
+        fallback: "index.html",
+        precompress: false,
+        strict: false,
+      }),
+      paths: { base: kitBase },
+    }),
+    hiaiDefinePlugin(),
+  ],
   server: {
     host: "0.0.0.0",
     port: 5197,

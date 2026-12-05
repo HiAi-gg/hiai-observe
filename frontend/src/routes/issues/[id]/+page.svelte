@@ -1,7 +1,7 @@
 <script lang="ts">
 import { page } from "$app/state";
-import ConfirmDialog from "$lib/adapters/ConfirmDialogAdapter.svelte";
-import StatusBadge from "$lib/adapters/StatusBadgeAdapter.svelte";
+import ConfirmDialog from "#lib/adapters/ConfirmDialogAdapter.svelte";
+import StatusBadge from "#lib/adapters/StatusBadgeAdapter.svelte";
 import {
   createIssueComment,
   deleteIssueComment,
@@ -14,9 +14,9 @@ import {
   type IssueEvent,
   type TeamMember,
   updateIssue,
-} from "$lib/api";
-import { showToast } from "$lib/stores.svelte";
-import { timeAgo } from "$lib/utils";
+} from "#lib/api.js";
+import { showToast } from "#lib/stores.svelte.js";
+import { timeAgo } from "#lib/utils.js";
 
 let issue = $state<Issue | null>(null);
 let events = $state<IssueEvent[]>([]);

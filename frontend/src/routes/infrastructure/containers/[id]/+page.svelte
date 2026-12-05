@@ -1,9 +1,9 @@
 <script lang="ts">
 import { page } from "$app/state";
-import { getContainerDetail } from "$lib/api";
-import TimeSeriesChart from "$lib/components/TimeSeriesChart.svelte";
-import { apiKey } from "$lib/stores.svelte";
-import { formatBytes } from "$lib/utils";
+import { getContainerDetail } from "#lib/api.js";
+import TimeSeriesChart from "#lib/components/TimeSeriesChart.svelte";
+import { apiKey } from "#lib/stores.svelte.js";
+import { formatBytes } from "#lib/utils.js";
 
 let container = $state<{ name: string; image: string; status: string } | null>(null);
 let cpuData = $state<Array<{ time: Date; value: number }>>([]);

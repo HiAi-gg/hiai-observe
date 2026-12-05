@@ -1,5 +1,5 @@
 <script lang="ts">
-import ConfirmDialog from "$lib/adapters/ConfirmDialogAdapter.svelte";
+import ConfirmDialog from "#lib/adapters/ConfirmDialogAdapter.svelte";
 import {
   createTeamMember,
   deleteTeamMember,
@@ -8,9 +8,9 @@ import {
   type Project,
   type TeamMember,
   updateTeamMember,
-} from "$lib/api";
-import { showToast } from "$lib/stores.svelte";
-import { timeAgo } from "$lib/utils";
+} from "#lib/api.js";
+import { showToast } from "#lib/stores.svelte.js";
+import { timeAgo } from "#lib/utils.js";
 
 let members = $state<TeamMember[]>([]);
 let projects = $state<Project[]>([]);

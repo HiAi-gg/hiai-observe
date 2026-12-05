@@ -5,8 +5,8 @@ import {
   type RetentionTable,
   type StorageTable,
   updateRetention,
-} from "$lib/api";
-import { apiKey, showToast } from "$lib/stores.svelte";
+} from "#lib/api.js";
+import { apiKey, showToast } from "#lib/stores.svelte.js";
 
 let storageTables = $state<StorageTable[]>([]);
 let totalBytes = $state(0);

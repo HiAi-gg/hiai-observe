@@ -1,5 +1,5 @@
 <script lang="ts">
-import { type AlertHistoryEntry, type AlertRule, getAlertHistory, getAlerts } from "$lib/api";
+import { type AlertHistoryEntry, type AlertRule, getAlertHistory, getAlerts } from "#lib/api.js";
 
 let entries = $state<AlertHistoryEntry[]>([]);
 let alerts = $state<AlertRule[]>([]);

@@ -1,7 +1,7 @@
 <script lang="ts">
 import { goto } from "$app/navigation";
-import { type SearchResult, searchAll } from "$lib/api";
-import { debounce, timeAgo } from "$lib/utils";
+import { type SearchResult, searchAll } from "#lib/api.js";
+import { debounce, timeAgo } from "#lib/utils.js";
 
 let query = $state("");
 let results = $state<SearchResult | null>(null);

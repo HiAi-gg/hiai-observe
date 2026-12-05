@@ -1,5 +1,5 @@
 <script lang="ts">
-import ConfirmDialog from "$lib/adapters/ConfirmDialogAdapter.svelte";
+import ConfirmDialog from "#lib/adapters/ConfirmDialogAdapter.svelte";
 import {
   createRelease,
   deleteRelease,
@@ -9,9 +9,9 @@ import {
   type Project,
   type Release,
   type ReleaseHealth,
-} from "$lib/api";
-import { showToast } from "$lib/stores.svelte";
-import { timeAgo } from "$lib/utils";
+} from "#lib/api.js";
+import { showToast } from "#lib/stores.svelte.js";
+import { timeAgo } from "#lib/utils.js";
 
 let releases = $state<Release[]>([]);
 let healthMap = $state<Record<string, ReleaseHealth>>({});

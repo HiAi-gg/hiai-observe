@@ -1,8 +1,8 @@
 <script lang="ts">
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
-import Pagination from "$lib/adapters/PaginationAdapter.svelte";
-import StatusBadge from "$lib/adapters/StatusBadgeAdapter.svelte";
+import Pagination from "#lib/adapters/PaginationAdapter.svelte";
+import StatusBadge from "#lib/adapters/StatusBadgeAdapter.svelte";
 import {
   getIssues,
   getProjects,
@@ -12,9 +12,9 @@ import {
   type Project,
   type Release,
   type ReleaseHealth,
-} from "$lib/api";
-import { currentProject, showToast } from "$lib/stores.svelte";
-import { timeAgo } from "$lib/utils";
+} from "#lib/api.js";
+import { currentProject, showToast } from "#lib/stores.svelte.js";
+import { timeAgo } from "#lib/utils.js";
 
 const id: string = page.params.id ?? "";
 

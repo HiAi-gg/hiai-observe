@@ -1,7 +1,7 @@
 <script lang="ts">
 import { goto } from "$app/navigation";
-import Pagination from "$lib/adapters/PaginationAdapter.svelte";
-import StatusBadge from "$lib/adapters/StatusBadgeAdapter.svelte";
+import Pagination from "#lib/adapters/PaginationAdapter.svelte";
+import StatusBadge from "#lib/adapters/StatusBadgeAdapter.svelte";
 import {
   type FingerprintRule,
   getFingerprintRules,
@@ -9,8 +9,8 @@ import {
   getTeamMembers,
   type Issue,
   type TeamMember,
-} from "$lib/api";
-import { debounce, timeAgo } from "$lib/utils";
+} from "#lib/api.js";
+import { debounce, timeAgo } from "#lib/utils.js";
 
 let issues = $state<Issue[]>([]);
 let teamMembers = $state<TeamMember[]>([]);

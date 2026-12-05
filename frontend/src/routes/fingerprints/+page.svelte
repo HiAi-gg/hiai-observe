@@ -1,5 +1,5 @@
 <script lang="ts">
-import ConfirmDialog from "$lib/adapters/ConfirmDialogAdapter.svelte";
+import ConfirmDialog from "#lib/adapters/ConfirmDialogAdapter.svelte";
 import {
   createFingerprintRule,
   deleteFingerprintRule,
@@ -8,8 +8,8 @@ import {
   getProjects,
   type Project,
   updateFingerprintRule,
-} from "$lib/api";
-import { currentProject, showToast } from "$lib/stores.svelte";
+} from "#lib/api.js";
+import { currentProject, showToast } from "#lib/stores.svelte.js";
 
 let rules = $state<FingerprintRule[]>([]);
 let projects = $state<Project[]>([]);

@@ -8,8 +8,8 @@ import {
   type Incident,
   type Monitor,
   updateIncident,
-} from "$lib/api";
-import { currentProject, showToast } from "$lib/stores.svelte";
+} from "#lib/api.js";
+import { currentProject, showToast } from "#lib/stores.svelte.js";
 
 let incidentsList = $state<Incident[]>([]);
 let monitorsList = $state<Monitor[]>([]);

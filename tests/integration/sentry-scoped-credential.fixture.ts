@@ -77,7 +77,25 @@ try {
   assert.equal(receiptRows.length, 1);
   assert.equal(eventRows.length, 1);
   assert.deepEqual(issueRows.map((row) => row.count), [1]);
-  console.log("Scoped Sentry credential read and intake PASS, with one receipt, event and issue increment.");
+  assert.equal(issueRows.length, 1);
+  const issueId = issueRows[0]!.id;
+  await db.update(projects).set({ apiRole: "member" }).where(eq(projects.id, projectId));
+  await db.update(issues).set({ status: "resolved" }).where(eq(issues.id, issueId));
+  assert.equal((await send(storePath, payload)).status, 200);
+  const readStatus = async () => (await db.select({ status: issues.status, count: issues.count })
+    .from(issues).where(eq(issues.id, issueId)))[0];
+  assert.deepEqual(await readStatus(), { status: "resolved", count: 1 });
+  const capacity = {
+    ...payload,
+    event_id: randomBytes(16).toString("hex"),
+    tags: { service: "hiai-capacity", node: "rus", mount: "/", condition: "DISK_CRITICAL" },
+  };
+  assert.equal((await send(storePath, capacity)).status, 200);
+  assert.deepEqual(await readStatus(), { status: "unresolved", count: 2 });
+  await db.update(issues).set({ status: "ignored" }).where(eq(issues.id, issueId));
+  assert.equal((await send(storePath, { ...capacity, event_id: randomBytes(16).toString("hex") })).status, 200);
+  assert.deepEqual(await readStatus(), { status: "ignored", count: 3 });
+  console.log("Scoped intake, duplicate reconciliation and capacity recurrence PASS.");
 } finally {
   await server.stop(true);
   await client.end({ timeout: 1 });

@@ -52,9 +52,14 @@ export async function groupEventInTransaction(
   event: ParsedEvent,
 ): Promise<{ issueId: string; isNew: boolean }> {
   const fingerprint = buildFingerprint(event);
+  const { service, node, mount, condition } = event.tags;
+  const capacityRecurrence =
+    service === "hiai-capacity" && Boolean(node && mount) &&
+    (condition === "DISK_CRITICAL" || condition === "INODES_CRITICAL") &&
+    fingerprint === ["hiai-capacity-v1", node, mount, condition].join("::");
   // Lock the row if it exists to prevent concurrent duplicate inserts
   const [existing] = await tx
-    .select({ id: issues.id })
+    .select({ id: issues.id, status: issues.status })
     .from(issues)
     .where(and(eq(issues.projectId, projectId), eq(issues.fingerprint, fingerprint)))
     .limit(1)
@@ -66,6 +71,7 @@ export async function groupEventInTransaction(
       .set({
         count: sql`${issues.count} + 1`,
         lastSeen: new Date(),
+        ...(capacityRecurrence && existing.status === "resolved" ? { status: "unresolved" } : {}),
         metadata: {
           lastMessage: event.message,
           lastEnvironment: event.environment,

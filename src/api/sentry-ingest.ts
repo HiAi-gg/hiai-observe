@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 import { z } from "zod";
 import { groupEvent, groupEventInTransaction } from "../ingestion/grouper.js";
@@ -13,7 +13,7 @@ import { lookupProject, resolveApiKey } from "../lib/auth.js";
 import { checkWriteAccess } from "../lib/rbac.js";
 import { scopedSentryProject } from "../lib/sentry-ingest-credential.js";
 import { db } from "../store/db.js";
-import { events, sentryIngestReceipts } from "../store/schema.js";
+import { events, issues, sentryIngestReceipts } from "../store/schema.js";
 
 const MAX_BODY_BYTES = 5 * 1024 * 1024; // 5MB
 const MAX_CONTEXT_BYTES = 64 * 1024; // 64KB hard cap on stored per-event context jsonb
@@ -333,6 +333,53 @@ export const sentryIngestPlugin = new Elysia({ prefix: "/api" })
       return { id: params.eventId, payloadSha256: receipt.payloadSha256 };
     },
     { params: t.Object({ projectId: t.String(), eventId: t.String() }) },
+  )
+  .patch(
+    "/:projectId/store/receipts/:eventId/recovery",
+    async ({ params, body, request, set }) => {
+      set.headers["cache-control"] = "no-store";
+      const projectId = scopedSentryProject(request);
+      if (!projectId || projectId !== params.projectId) {
+        set.status = 403;
+        return { error: "Capacity recovery access denied" };
+      }
+      const observedAt = Date.parse(body.observedAt);
+      const now = Date.now();
+      if (!Number.isFinite(observedAt) || observedAt > now || now - observedAt > 900_000) {
+        set.status = 400;
+        return { error: "Recovery observation is not fresh" };
+      }
+      const result = await db.transaction(async (tx) => {
+        const [event] = await tx.select({ issueId: events.issueId, tags: events.tags })
+          .from(sentryIngestReceipts)
+          .innerJoin(events, and(eq(events.projectId, projectId), eq(events.fingerprint, params.eventId)))
+          .where(and(receiptScope(projectId, params.eventId), eq(sentryIngestReceipts.payloadSha256, body.payloadSha256)))
+          .limit(1);
+        if (!event?.issueId || event.tags?.service !== "hiai-capacity") return "missing";
+        const { node, mount, condition } = event.tags;
+        if (!node || !mount || !["DISK_CRITICAL", "INODES_CRITICAL"].includes(condition ?? "")) return "missing";
+        const [issue] = await tx.select().from(issues)
+          .where(and(eq(issues.id, event.issueId), eq(issues.projectId, projectId)))
+          .limit(1).for("update");
+        if (!issue || issue.fingerprint !== ["hiai-capacity-v1", node, mount, condition].join("::")) return "missing";
+        const latest = await tx.select({ eventId: events.fingerprint }).from(events)
+          .where(and(eq(events.projectId, projectId), eq(events.issueId, issue.id)))
+          .orderBy(desc(events.createdAt)).limit(2);
+        if (latest[0]?.eventId !== params.eventId || latest[1]?.eventId === params.eventId
+            || observedAt <= issue.lastSeen.getTime() || issue.status === "ignored") return "conflict";
+        if (issue.status !== "resolved") {
+          await tx.update(issues).set({ status: "resolved" }).where(eq(issues.id, issue.id));
+        }
+        return { id: issue.id, status: "resolved" as const };
+      });
+      if (typeof result === "object") return result;
+      set.status = result === "missing" ? 404 : 409;
+      return { error: result === "missing" ? "Capacity receipt not found" : "Capacity episode changed" };
+    },
+    {
+      params: t.Object({ projectId: t.String({ format: "uuid" }), eventId: t.String({ pattern: "^[a-f0-9]{32}$" }) }),
+      body: t.Object({ observedAt: t.String({ format: "date-time" }), payloadSha256: t.String({ pattern: "^[a-f0-9]{64}$" }) }),
+    },
   )
   .post(
     "/:projectId/envelope",

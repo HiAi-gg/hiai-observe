@@ -41,6 +41,7 @@ const ConfigSchema = z.object({
   OBSERVE_ISSUE_READ_GRANTS: z.string().max(20_000).optional(),
   /** SHA-256 digests of project-bound, idempotent Sentry intake credentials. */
   OBSERVE_SENTRY_INGEST_GRANTS: z.string().max(20_000).optional(),
+  OBSERVE_CAPACITY_RECOVERY_PROJECT_ID: z.uuid().optional(),
   /** Staff UI Better Auth (same system as Admin/Post/Kit). Optional in tests. */
   BETTER_AUTH_SECRET: z.string().min(32).optional(),
   BETTER_AUTH_URL: z.string().url().default("http://localhost:8001"),

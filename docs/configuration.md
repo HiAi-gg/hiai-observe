@@ -163,3 +163,7 @@ On startup, the server validates all numeric configuration values and logs warni
 bun run start
 # Look for: "[Config] LOG_MAX_LINES_PER_SEC=1000 (default)"
 ```
+
+### Capacity episode recovery
+
+Set `OBSERVE_CAPACITY_RECOVERY_PROJECT_ID` to the UUID of the capacity project to enable recovery for that project. The sender must already hold its scoped Sentry ingest grant. The API accepts fresh recovery observations against the latest acknowledged disk or inode critical event. Leave the variable unset to disable recovery.

@@ -319,3 +319,7 @@ The collector accepts Docker's optional version prefix `/v<major>.<minor>`. Enfo
 The general-purpose `CONTAINERS=1` switch also admits inspect, archive, and export. Enforce the path allowlist in front of the Docker socket. Container inspect exposes `Config.Env`. Keep Docker list responses private because their summary includes command and label metadata. Observe selects the fields it needs from the list.
 
 Observe masks recognized credentials and environment dumps before new log records reach PostgreSQL or Redis and when retained logs are served. Keep secrets out of application logging at the source. Historical data at rest follows the existing retention policy.
+
+### Coolify reader startup
+
+Keep the explicit reader entrypoint and omit the Compose command field. Coolify rejects an empty command array when saving this service. The explicit entrypoint replaces the image command. Before applying the stack, check the normalized Compose model and confirm that the reader runs only the Bun reader script. After startup, verify discovery, bounded log reads, non-streaming stats, and new database samples over two collection cycles. A healthy API alone does not demonstrate collection.

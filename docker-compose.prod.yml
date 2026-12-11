@@ -32,7 +32,6 @@ services:
     image: ghcr.io/hiai-gg/hiai-observe@${OBSERVE_DIGEST:?Expected sha256 digest}
     container_name: docker-socket-proxy-${COOLIFY_RESOURCE_UUID}
     entrypoint: ["bun", "/app/scripts/docker-reader.ts"]
-    command: []
     user: "1000:${DOCKER_SOCKET_GID:?Expected numeric Docker socket GID}"
     environment:
       COOLIFY_RESOURCE_UUID: ${COOLIFY_RESOURCE_UUID}

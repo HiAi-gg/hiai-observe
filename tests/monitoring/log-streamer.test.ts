@@ -1,5 +1,10 @@
-import { describe, expect, it } from "vitest";
-import { parseDockerLogFrame, parseRawLogLine } from "../../src/monitoring/log-streamer.js";
+import { describe, expect, it, vi } from "vitest";
+import {
+  listContainers,
+  parseDockerLogFrame,
+  parseRawLogLine,
+  startLogStreamer,
+} from "../../src/monitoring/log-streamer.js";
 
 describe("parseDockerLogFrame", () => {
   it("parses a stdout frame correctly", () => {
@@ -59,4 +64,98 @@ describe("parseRawLogLine", () => {
     expect(result.timestamp).toBe("2026-05-22T10:00:00Z");
     expect(result.message).toBe("");
   });
+});
+
+describe("log container renewal", () => {
+  it("keeps unchanged streams, aborts an old ID and watches the replacement from discovery time", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () => new Response(new ReadableStream({ start() {} })));
+    vi.stubGlobal("fetch", fetcher);
+    const stream = startLogStreamer(vi.fn(), "/synthetic/docker.sock");
+    const current = { id: "admin-old", name: "hiai-admin-api" };
+    const replacement = { id: "admin-new", name: "hiai-admin-api" };
+    try {
+      stream.syncContainers([current]);
+      stream.syncContainers([current]);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+
+      const since = Date.parse("2026-12-11T21:06:44Z");
+      const firstSignal = fetcher.mock.calls[0]?.[1]?.signal;
+      stream.syncContainers([replacement], since);
+      expect(firstSignal?.aborted).toBe(true);
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      expect(String(fetcher.mock.calls[1]?.[0])).toContain("/containers/admin-new/logs?");
+      expect(new URL(String(fetcher.mock.calls[1]?.[0])).searchParams.get("since")).toBe(
+        String(since / 1000),
+      );
+      stream.stop();
+      expect(fetcher.mock.calls[1]?.[1]?.signal?.aborted).toBe(true);
+      stream.syncContainers([current]);
+      expect(fetcher).toHaveBeenCalledTimes(2);
+    } finally {
+      stream.stop();
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+it("retains the OCI repository for a generated Coolify container name", async () => {
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(
+    Response.json([
+      {
+        Id: "kit",
+        Names: ["/app-runtime"],
+        Image: "sha256:digest",
+        Labels: { "org.opencontainers.image.source": "https://github.com/HiAi-gg/hiai-kit" },
+      },
+    ]),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  try {
+    expect(await listContainers("/synthetic/docker.sock")).toEqual([
+      {
+        id: "kit",
+        name: "app-runtime",
+        image: "sha256:digest",
+        repository: "https://github.com/HiAi-gg/hiai-kit",
+      },
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("redacts Docker frames before they reach the batch callback", async () => {
+  const payload = Buffer.from(
+    '2026-12-11T21:59:54Z {"upstreamStatus":502,"Env":["PRIVATE_TOKEN=fixture-secret"]}',
+    "utf8",
+  );
+  const header = Buffer.alloc(8);
+  header[0] = 2;
+  header.writeUInt32BE(payload.length, 4);
+  const bytes = Uint8Array.from(Buffer.concat([header, payload]));
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.enqueue(bytes);
+          controller.close();
+        },
+      }),
+    ),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  const onBatch = vi.fn();
+  const stream = startLogStreamer(onBatch, "/synthetic/docker.sock");
+  try {
+    stream.syncContainers([{ id: "fixture-container", name: "hiai-kit" }]);
+    await vi.waitFor(() => expect(onBatch).toHaveBeenCalledTimes(1));
+    expect(JSON.stringify(onBatch.mock.calls)).not.toContain("fixture-secret");
+    const result = JSON.parse(onBatch.mock.calls[0]![0][0].message);
+    expect(result).toEqual({ upstreamStatus: 502, Env: "[REDACTED]" });
+  } finally {
+    stream.stop();
+    vi.unstubAllGlobals();
+  }
 });

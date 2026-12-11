@@ -8,6 +8,7 @@ import {
   isProtobufContentType,
 } from "../ingestion/otlp-proto.js";
 import { lookupProject, resolveApiKey } from "../lib/auth.js";
+import { recordDependencyClientSpans } from "../monitoring/dependency-signals.js";
 import { insertLogs } from "../store/logs.js";
 import { insertTraces } from "../store/traces.js";
 
@@ -168,7 +169,7 @@ export interface OTLPSpan {
   spanId: string;
   parentSpanId?: string;
   name: string;
-  kind: string;
+  kind?: string | number;
   startTimeUnixNano: string;
   endTimeUnixNano: string;
   attributes: Array<{
@@ -321,6 +322,7 @@ export const otlpRoutes = new Elysia({ prefix: "/v1" })
         const traces = parseOTLPTraces(resourceSpans, auth.projectId);
         if (traces.length > 0) {
           await insertTraces(traces);
+          recordDependencyClientSpans(traces);
         }
 
         // OTLP expects empty 200 on success

@@ -3,15 +3,16 @@ import { logger } from "../lib/logger.js";
 import { publishLog } from "../store/log-pubsub.js";
 import { insertLogs } from "../store/logs.js";
 import { recordWorkerRun } from "../workers/health.js";
-import type { LogEntry } from "./log-streamer.js";
+import type { LogContainer, LogEntry } from "./log-streamer.js";
 import { listContainers, startLogStreamer } from "./log-streamer.js";
 
 let cleanup: (() => void) | null = null;
+const DISCOVERY_INTERVAL_MS = 30_000;
 
 function filterContainers(
-  containers: Array<{ id: string; name: string }>,
+  containers: LogContainer[],
   filter: { include: string[]; exclude: string[] },
-): Array<{ id: string; name: string }> {
+): LogContainer[] {
   let result = containers;
 
   if (filter.include.length > 0) {
@@ -106,30 +107,38 @@ function onBatch(entries: LogEntry[]): void {
 
 export async function startLogWorker(): Promise<void> {
   if (cleanup) return;
-  logger.info("[log-worker] Starting — discovering containers...");
+  const stream = startLogStreamer(onBatch);
+  let discoveredAt: number | undefined;
+  let discovering = false;
+  let stopped = false;
 
-  try {
-    const containers = await listContainers();
-    const config = getMonitoringConfig();
-    const filtered = filterContainers(containers, config.logContainerFilter);
-    const ids = filtered.map((c) => c.id);
-    const nameMap = new Map(filtered.map((c) => [c.id, c.name]));
-    if (filtered.length < containers.length) {
-      logger.info("[log-worker] Filtered containers", {
-        total: containers.length,
-        streaming: filtered.length,
-        excluded: containers.filter((c) => !filtered.some((f) => f.id === c.id)).map((c) => c.name),
+  const refresh = async () => {
+    if (stopped || discovering) return;
+    discovering = true;
+    const started = Date.now();
+    try {
+      const containers = await listContainers();
+      if (stopped) return;
+      const filtered = filterContainers(containers, getMonitoringConfig().logContainerFilter);
+      stream.syncContainers(filtered, discoveredAt);
+      discoveredAt = started;
+      recordWorkerRun("log");
+    } catch (error) {
+      logger.warn("[log-worker] Docker discovery failed; existing streams retained", {
+        error: error instanceof Error ? error.message : "unknown",
       });
+    } finally {
+      discovering = false;
     }
-    logger.info("[log-worker] Streaming from containers", {
-      count: ids.length,
-      names: filtered.map((c) => c.name).join(", "),
-    });
-    cleanup = startLogStreamer(ids, onBatch, undefined, nameMap);
-    recordWorkerRun("log");
-  } catch (err) {
-    logger.error("[log-worker] Failed to start", { err: String(err) });
-  }
+  };
+
+  const interval = setInterval(() => void refresh(), DISCOVERY_INTERVAL_MS);
+  cleanup = () => {
+    stopped = true;
+    clearInterval(interval);
+    stream.stop();
+  };
+  await refresh();
 }
 
 export function stopLogWorker(): void {

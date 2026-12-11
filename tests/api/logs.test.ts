@@ -8,7 +8,7 @@ vi.mock("../../src/store/db.js", () => ({
     where: vi.fn().mockReturnThis(),
     orderBy: vi.fn().mockReturnThis(),
     limit: vi.fn().mockReturnThis(),
-    offset: vi.fn().mockReturnThis(),
+    offset: vi.fn().mockResolvedValue([]),
     groupBy: vi.fn().mockReturnThis(),
     insert: vi.fn().mockReturnThis(),
     values: vi.fn().mockReturnThis(),
@@ -30,6 +30,7 @@ vi.mock("../../src/store/schema.js", () => ({
   },
 }));
 
+import { db } from "../../src/store/db.js";
 import { clearLogs, getLogContainers, searchLogs } from "../../src/store/logs.js";
 
 describe("logs data access", () => {
@@ -43,6 +44,25 @@ describe("logs data access", () => {
     expect(result).toHaveProperty("total");
     expect(result).toHaveProperty("limit", 50);
     expect(result).toHaveProperty("offset", 0);
+  });
+
+  it("redacts historic log messages and raw credentials returned by search", async () => {
+    vi.mocked(
+      db
+        .select()
+        .from({} as never)
+        .where(undefined)
+        .orderBy()
+        .limit(1).offset,
+    ).mockResolvedValueOnce([
+      {
+        message: "Authorization: Bearer private-token",
+        raw: { env: { SERVICE_KEY: "private-env" }, status: 401 },
+      },
+    ] as never);
+    const result = await searchLogs({ container: "test-container" });
+    expect(JSON.stringify(result)).not.toContain("private-");
+    expect(result.logs[0]?.raw).toMatchObject({ status: 401 });
   });
 
   it("searchLogs accepts all filter params", async () => {

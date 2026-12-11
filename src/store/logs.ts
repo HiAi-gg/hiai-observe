@@ -1,4 +1,5 @@
 import { and, desc, eq, gte, ilike, lte, sql } from "drizzle-orm";
+import { redactLogEntry, redactLogMessage } from "../lib/log-redaction.js";
 import { db } from "./db.js";
 import type { NewLogEntry } from "./schema.js";
 import { logs } from "./schema.js";
@@ -35,14 +36,14 @@ export async function insertLogs(
 ): Promise<void> {
   if (entries.length === 0) return;
 
-  const rows: NewLogEntry[] = entries.map((e) => ({
+  const rows: NewLogEntry[] = entries.map(redactLogEntry).map((e) => ({
     projectId: e.projectId ?? null,
-    containerId: e.containerId,
-    containerName: e.containerName,
+    containerId: redactLogMessage(e.containerId),
+    containerName: redactLogMessage(e.containerName),
     stream: e.stream,
     message: e.message,
     timestamp: e.timestamp,
-    level: e.level ?? null,
+    level: e.level ? redactLogMessage(e.level) : null,
     // Coerce undefined → null so the JSONB column always receives a value.
     // The schema column is `jsonb("raw")` (nullable), and a literal `null`
     // is semantically clearer than `undefined` slipping through the ORMs
@@ -84,7 +85,7 @@ export async function searchLogs(params: SearchLogsParams) {
     db.select({ count: sql<number>`count(*)` }).from(logs).where(where),
   ]);
 
-  return { logs: rows, total: countResult[0]?.count ?? 0, limit, offset };
+  return { logs: rows.map(redactLogEntry), total: countResult[0]?.count ?? 0, limit, offset };
 }
 
 export async function getLogContainers(params?: { projectId?: string; includeHostLogs?: boolean }) {
@@ -158,7 +159,7 @@ export async function searchLogsRegex(params: SearchLogsRegexParams) {
     db.select({ count: sql<number>`count(*)` }).from(logs).where(where),
   ]);
 
-  return { logs: rows, total: countResult[0]?.count ?? 0, limit, offset };
+  return { logs: rows.map(redactLogEntry), total: countResult[0]?.count ?? 0, limit, offset };
 }
 
 interface SearchLogsFuzzyParams {
@@ -198,7 +199,7 @@ export async function searchLogsFuzzy(params: SearchLogsFuzzyParams) {
     db.select({ count: sql<number>`count(*)` }).from(logs).where(where),
   ]);
 
-  return { logs: rows, total: countResult[0]?.count ?? 0, limit, offset };
+  return { logs: rows.map(redactLogEntry), total: countResult[0]?.count ?? 0, limit, offset };
 }
 
 interface LogVolumeParams {

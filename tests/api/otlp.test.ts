@@ -72,6 +72,8 @@ vi.mock("../../src/ingestion/otlp-parser.js", () => ({
 const authModule = await import("../../src/lib/auth.js");
 const tracesModule = await import("../../src/store/traces.js");
 const logsModule = await import("../../src/store/logs.js");
+const parserModule = await import("../../src/ingestion/otlp-parser.js");
+const { metricsPlugin } = await import("../../src/middleware/metrics.js");
 
 // ── Import routes AFTER mocks ─────────────────────────────────────────
 const { otlpRoutes } = await import("../../src/api/otlp.js");
@@ -317,6 +319,38 @@ describe("OTLP trace endpoint", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body).toEqual({});
+  });
+
+  it("counts explicit dependency failures only after the authenticated trace insert succeeds", async () => {
+    const trace = {
+      ...vi.mocked(parserModule.parseOTLPTraces)([], UUID)[0]!,
+      kind: "CLIENT",
+      attributes: { "http.response.status_code": "502", "url.full": "https://private.test/SECRET" },
+    };
+    const request = () =>
+      new Request("http://localhost/v1/traces", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer test-api-key" },
+        body: JSON.stringify(validTracePayload),
+      });
+    const readMetrics = async () =>
+      (await metricsPlugin.handle(new Request("http://localhost/metrics"))).text();
+    const line =
+      'hiai_observe_dependency_failures_total{source="otlp_client_span",signal="http_502"} ';
+    expect(await readMetrics()).toContain(line + "0");
+
+    vi.mocked(parserModule.parseOTLPTraces).mockReturnValueOnce([trace]);
+    vi.mocked(tracesModule.insertTraces).mockRejectedValueOnce(
+      new Error("synthetic store unavailable"),
+    );
+    expect((await otlpRoutes.handle(request())).status).toBe(500);
+    expect(await readMetrics()).toContain(line + "0");
+
+    vi.mocked(parserModule.parseOTLPTraces).mockReturnValueOnce([trace]);
+    expect((await otlpRoutes.handle(request())).status).toBe(200);
+    const metrics = await readMetrics();
+    expect(metrics).toContain(line + "1");
+    expect(metrics).not.toContain("SECRET");
   });
 
   it("valid JSON metrics payload returns 200", async () => {

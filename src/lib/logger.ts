@@ -6,6 +6,7 @@
  */
 
 import { config } from "./config.js";
+import { redactLogMessage, redactLogPayload } from "./log-redaction.js";
 
 type LogLevel = "debug" | "info" | "warn" | "error";
 
@@ -42,13 +43,15 @@ interface LogContext {
 
 function write(level: LogLevel, msg: string, ctx?: LogContext): void {
   if (!shouldLog(level)) return;
+  const message = redactLogMessage(msg);
+  const context = redactLogPayload(ctx);
 
   if (isDev) {
     const color = LEVEL_COLORS[level];
     const ts = formatTimestamp();
     const prefix = `${color}${level.toUpperCase().padEnd(5)}${RESET}`;
-    const contextStr = ctx ? ` ${JSON.stringify(ctx)}` : "";
-    const line = `${prefix} ${ts} ${msg}${contextStr}`;
+    const contextStr = ctx ? ` ${JSON.stringify(context)}` : "";
+    const line = `${prefix} ${ts} ${message}${contextStr}`;
     if (level === "error") {
       process.stderr.write(`${line}\n`);
     } else {
@@ -58,10 +61,10 @@ function write(level: LogLevel, msg: string, ctx?: LogContext): void {
     const record: Record<string, unknown> = {
       timestamp: formatTimestamp(),
       level,
-      msg,
+      msg: message,
     };
-    if (ctx) {
-      for (const [key, value] of Object.entries(ctx)) {
+    if (context && typeof context === "object") {
+      for (const [key, value] of Object.entries(context)) {
         record[key] = value;
       }
     }

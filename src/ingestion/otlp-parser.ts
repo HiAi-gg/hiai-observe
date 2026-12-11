@@ -58,16 +58,17 @@ function parseEvents(
   }));
 }
 
-function kindNumber(kind: string | number | undefined): string {
-  const map: Record<number, string> = {
-    0: "INTERNAL",
-    1: "SERVER",
-    2: "CLIENT",
-    3: "PRODUCER",
-    4: "CONSUMER",
-  };
-  if (typeof kind === "number") return map[kind] ?? "INTERNAL";
-  return String(kind ?? "INTERNAL");
+const spanKinds = ["INTERNAL", "INTERNAL", "SERVER", "CLIENT", "PRODUCER", "CONSUMER"];
+
+function normalizeSpanKind(kind: string | number | undefined): string {
+  if (typeof kind === "number") return spanKinds[kind] ?? "INTERNAL";
+  if (!kind) return "INTERNAL";
+  const name = kind.replace(/^SPAN_KIND_/, "");
+  return spanKinds.includes(name)
+    ? name
+    : /^[0-5]$/.test(name)
+      ? spanKinds[Number(name)]!
+      : "INTERNAL";
 }
 
 function statusCode(status?: { code?: string | number; message?: string }): string | null {
@@ -97,7 +98,7 @@ export function parseOTLPTraces(
           spanId: span.spanId,
           parentSpanId: span.parentSpanId ?? null,
           name: span.name,
-          kind: kindNumber(span.kind),
+          kind: normalizeSpanKind(span.kind),
           startTimeUnixNano: span.startTimeUnixNano,
           endTimeUnixNano: span.endTimeUnixNano,
           attributes: {

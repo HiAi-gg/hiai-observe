@@ -1,9 +1,8 @@
-# Production compose for HiAi Observe on INFRA-01 (shared host Postgres/Redis/Seaweed).
+# Production on INFRA-01. Supply the immutable GHCR digest from BUILD-01.
 services:
   app:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    image: ghcr.io/hiai-gg/hiai-observe@${OBSERVE_DIGEST:?Expected sha256 digest}
+    container_name: app-${COOLIFY_RESOURCE_UUID:?Expected private service network name}
     env_file: .env
     depends_on:
       docker-socket-proxy:
@@ -12,9 +11,9 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must point at shared Postgres}
       REDIS_URL: ${REDIS_URL:?REDIS_URL must point at shared Redis}
-      DOCKER_HOST: "tcp://docker-socket-proxy:2375"
+      DOCKER_HOST: "http://docker-socket-proxy:2375"
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:8001/health"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8001/api/health"]
       interval: 30s
       timeout: 5s
       start_period: 15s
@@ -27,44 +26,34 @@ services:
           memory: 128M
     networks:
       - coolify
+      - telemetry
 
   docker-socket-proxy:
-    image: tecnativa/docker-socket-proxy:latest
+    image: ghcr.io/hiai-gg/hiai-observe@${OBSERVE_DIGEST:?Expected sha256 digest}
+    container_name: docker-socket-proxy-${COOLIFY_RESOURCE_UUID}
+    entrypoint: ["bun", "/app/scripts/docker-reader.ts"]
+    command: []
+    user: "1000:${DOCKER_SOCKET_GID:?Expected numeric Docker socket GID}"
+    environment:
+      COOLIFY_RESOURCE_UUID: ${COOLIFY_RESOURCE_UUID}
     restart: unless-stopped
     mem_limit: 64m
-    environment:
-      CONTAINERS: 1
-      EVENTS: 1
-      SYSTEM: 1
-      POST: 0
-      BUILD: 0
-      COMMIT: 0
-      CONFIGS: 0
-      DISTRIBUTION: 0
-      EXEC: 0
-      GRPC: 0
-      IMAGES: 0
-      INFO: 0
-      NETWORKS: 0
-      NODES: 0
-      PLUGINS: 0
-      SERVICES: 0
-      SESSION: 0
-      SWARM: 0
-      TASKS: 0
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     read_only: true
-    tmpfs:
-      - /run/proxy
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:2375/_ping"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:2375/_ping"]
       interval: 10s
       timeout: 3s
       retries: 5
     networks:
-      - coolify
+      - telemetry
 
 networks:
   coolify:
     external: true
+  telemetry:
+    name: ${COOLIFY_RESOURCE_UUID}
+    internal: true

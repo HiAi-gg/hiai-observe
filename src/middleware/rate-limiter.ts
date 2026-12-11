@@ -1,6 +1,7 @@
 import { Elysia } from "elysia";
 import { config } from "../lib/config.js";
 import { logger } from "../lib/logger.js";
+import { isRedisAclDenied } from "../monitoring/dependency-signals.js";
 import { redis } from "../store/redis.js";
 import { resolveProjectId } from "./auth.js";
 import { recordRateLimiterFallOpen } from "./metrics.js";
@@ -361,8 +362,10 @@ export const rateLimiterPlugin = new Elysia()
       // Fail-open: when Redis is unavailable, allow the request through.
       // A Redis hiccup must not become a self-DOS that blocks all traffic
       // (including health checks on other paths).
-      logger.warn("Rate limiter unavailable, falling open", { error: String(err) });
-      recordRateLimiterFallOpen();
+      logger.warn("Rate limiter unavailable, falling open", {
+        reason: isRedisAclDenied(err) ? "redis_acl_denied" : "redis_unavailable",
+      });
+      recordRateLimiterFallOpen(err);
       return;
     }
   });

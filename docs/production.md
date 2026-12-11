@@ -120,44 +120,13 @@ If using nginx or another proxy instead of Caddy, ensure:
 
 HiAi Observe monitors Docker containers by reading the Docker socket. This is a **security-sensitive configuration**.
 
-### Read-Only Socket (Recommended)
+### INFRA-01 Docker reader
 
-Mount the socket read-only to prevent container management from within HiAi Observe:
+Use the reviewed GHCR digest for both processes. Set `OBSERVE_DIGEST` to the immutable platform digest, `COOLIFY_RESOURCE_UUID` to the existing private service network name, and `DOCKER_SOCKET_GID` to the numeric group of the Docker socket. Keep both services off public ports. The Observe application has no host socket mount. The separate `docker-socket-proxy` service runs `bun /app/scripts/docker-reader.ts` with a read-only filesystem, no Linux capabilities, and the socket group. Treat that process as privileged. A read-only filesystem mount alone does not restrict Docker API operations.
 
-```yaml
-# docker-compose.prod.yml — app service
-volumes:
-  - /var/run/docker.sock:/var/run/docker.sock:ro
-```
+The reader matches the network address of the sole running Observe app in this service and uses only fixed GETs on the local socket. It exposes selected HiAI container identities, a non-streaming stats snapshot and bounded recent log streams. The reader strips commands, labels and network details from the inventory. It refuses unknown peers, arbitrary container IDs, inspect, log details and writes. The first log connection starts at the current second. Reconnection looks back at most five minutes.
 
-### Docker Socket Proxy (Most Secure)
-
-For maximum security, use a Docker socket proxy like [`tecnativa/docker-socket-proxy`](https://github.com/tecnativa/docker-socket-proxy):
-
-```yaml
-# Add to docker-compose.prod.yml
-services:
-  docker-proxy:
-    image: tecnativa/docker-socket-proxy
-    environment:
-      CONTAINERS: 1
-      INFO: 0
-      EVENTS: 0
-      EXEC: 0
-      POST: 0
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-    networks:
-      - observe
-
-  app:
-    environment:
-      DOCKER_SOCKET: tcp://docker-proxy:2375
-    depends_on:
-      - docker-proxy
-```
-
-This grants HiAi Observe **read-only access** to container metadata without exposing the full Docker socket.
+For upgrades, qualify the image on BUILD-01 and confirm the prior digest in GHCR. Update only the Observe app and its private reader in Coolify. Never start the obsolete database entries in a legacy service definition. Confirm that shared database and cache identities are unchanged, that anonymous callers cannot read logs, and that new rows arrive by full Docker ID. If the reader fails verification, stop just the reader, restore its prior configuration and keep collection disabled until resolved.
 
 ### What HiAi Observe Uses the Socket For
 
@@ -248,6 +217,14 @@ For self-monitoring, configure an external uptime check (e.g., cron job, Uptime 
 
 Set `HEALTH_PING_URL` in `.env` to enable external health pings.
 
+### HiAI dependency evidence
+
+- `hiai_observe_dependency_samples_total` measures telemetry received from each fixed source. Check this series before interpreting a zero error count.
+- `hiai_observe_dependency_failures_total` counts explicit HTTP 401, HTTP 502 and Redis NOPERM observations. OTLP uses accepted client spans with standard status attributes. The Docker log worker uses explicit HTTP status fields and known Redis ACL error shapes from HiAI service containers. The Observe rate limiter has a separate source for its own Redis ACL failures.
+- Sources can report the same operation. Compare their rates separately. The counters reset with the process and do not imply that an uninstrumented dependency is healthy. They contain fixed labels only.
+- Docker discovery refreshes the existing stream set every 30 seconds. A failed discovery keeps active streams, and a replacement container includes its startup logs since the preceding successful discovery. The counters observe frames before log sampling; storage controls still apply to log contents. This does not start outbound dependency probes.
+
+
 ## 9. Resource Limits
 
 The production compose sets memory limits:
@@ -325,3 +302,20 @@ If you see warnings about missing `REDIS_URL`, `HIAI_OBSERVE_API_KEY`, or weak k
 - Verify PostgreSQL and Redis are healthy: `docker compose -f docker-compose.prod.yml ps`
 - Check internal DNS resolution from the app container
 - Ensure `DATABASE_URL` uses service names (`postgres`, `redis`) not `localhost`
+
+### Minimal Docker API profile for Observe
+
+Keep the gateway on Observe's private network and expose no host port.
+
+| Method and path | Consumer | Accepted query |
+| --- | --- | --- |
+| `GET /containers/json` | Docker log discovery and statistics | Empty |
+| `GET /containers/<64 lowercase hex characters>/logs` | Docker log stream | `follow=1&stdout=1&stderr=1&timestamps=1`, with optional numeric `since` |
+| `GET /containers/<64 lowercase hex characters>/stats` | Container statistics | `stream=false` |
+| `GET /_ping` | Optional proxy health check | Empty |
+
+The collector accepts Docker's optional version prefix `/v<major>.<minor>`. Enforce exact methods and canonical paths at the gateway and reject duplicate or extra query parameters. For a one-line manual log check, permit exactly `stdout=1&stderr=1&tail=1` on an operator-scoped path. Docker's `details` parameter must stay disabled because it can add environment variables and labels to the stream.
+
+The general-purpose `CONTAINERS=1` switch also admits inspect, archive, and export. Enforce the path allowlist in front of the Docker socket. Container inspect exposes `Config.Env`. Keep Docker list responses private because their summary includes command and label metadata. Observe selects the fields it needs from the list.
+
+Observe masks recognized credentials and environment dumps before new log records reach PostgreSQL or Redis and when retained logs are served. Keep secrets out of application logging at the source. Historical data at rest follows the existing retention policy.

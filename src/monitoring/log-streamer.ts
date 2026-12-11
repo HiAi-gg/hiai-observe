@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { config, getMonitoringConfig } from "../lib/config.js";
+import { createLogMessageRedactor } from "../lib/log-redaction.js";
 import { logger } from "../lib/logger.js";
+import { recordHiAiDockerLog } from "./dependency-signals.js";
 
 export interface LogEntry {
   id: string;
@@ -9,6 +11,28 @@ export interface LogEntry {
   stream: "stdout" | "stderr";
   message: string;
   timestamp: string;
+}
+
+export interface LogContainer {
+  id: string;
+  name: string;
+  image?: string;
+  repository?: string;
+}
+
+const hiAiContainer = /^hiai-(?:admin|connect|kit|mail|marketing|mcp|observe|post|video)(?:-|$)/;
+const hiAiImage =
+  /^ghcr\.io\/hiai-gg\/hiai-(?:admin|connect|kit|mail|marketing|mcp|observe|post|video)(?:[-:@]|$)/;
+
+const hiAiRepository =
+  /^https:\/\/github\.com\/hiai-gg\/hiai-(?:admin|connect|kit|mail|marketing|mcp|observe|post|video)\/?$/i;
+
+function isHiAiContainer(container: LogContainer): boolean {
+  return (
+    hiAiContainer.test(container.name) ||
+    hiAiImage.test(container.image ?? "") ||
+    hiAiRepository.test(container.repository ?? "")
+  );
 }
 
 type LogBatchCallback = (entries: LogEntry[]) => void;
@@ -118,34 +142,32 @@ function dockerFetchOpts(
 }
 
 /**
- * Attach to a container's log stream via Docker Engine API.
- * Returns an abort controller to stop streaming.
+ * Attach to a container's log stream via Docker Engine API until stopped or disconnected.
  */
 async function attachToContainerLogs(
-  containerId: string,
+  container: LogContainer,
   dockerSocket: string,
+  controller: AbortController,
   onFrame: (entry: LogEntry) => void,
-  containerNames?: Map<string, string>,
-  canAccept?: () => boolean,
-): Promise<AbortController> {
-  const controller = new AbortController();
-
+  canAccept: () => boolean,
+  since?: number,
+): Promise<void> {
+  const { id: containerId, name: containerName } = container;
   const { url: baseUrl, opts } = dockerFetchOpts(dockerSocket, controller.signal);
-  const url = `${baseUrl}${getMonitoringConfig().dockerApiPrefix}/containers/${containerId}/logs?follow=1&stdout=1&stderr=1&timestamps=1`;
+  const query = new URLSearchParams({ follow: "1", stdout: "1", stderr: "1", timestamps: "1" });
+  if (since !== undefined) query.set("since", String(Math.floor(since / 1000)));
+  const url = `${baseUrl}${getMonitoringConfig().dockerApiPrefix}/containers/${containerId}/logs?${query}`;
 
   try {
     const response = await fetch(url, opts);
 
     if (!response.ok || !response.body) {
       logger.error(`[log-streamer] Failed to attach to ${containerId}: ${response.status}`);
-      return controller;
+      return;
     }
 
     const reader = response.body.getReader();
-    const _decoder = new TextDecoder();
     let buffer = Buffer.alloc(0);
-
-    const containerName = containerNames?.get(containerId) ?? containerId.substring(0, 12);
 
     const processBuffer = () => {
       while (buffer.length >= 8) {
@@ -173,13 +195,13 @@ async function attachToContainerLogs(
 
     const pump = async () => {
       try {
-        while (true) {
-          if (canAccept && !canAccept()) {
+        while (!controller.signal.aborted) {
+          if (!canAccept()) {
             await new Promise((r) => setTimeout(r, 50));
             continue;
           }
           const { done, value } = await reader.read();
-          if (done) break;
+          if (done || controller.signal.aborted) break;
           buffer = Buffer.concat([buffer, value]);
           processBuffer();
         }
@@ -190,105 +212,123 @@ async function attachToContainerLogs(
       }
     };
 
-    pump();
+    await pump();
   } catch (err: unknown) {
     if (err instanceof Error && err.name !== "AbortError") {
       logger.error(`[log-streamer] Connection error for ${containerId}: ${err.message}`);
     }
   }
-
-  return controller;
 }
 
 /**
- * Start streaming logs from multiple containers.
- * Collects entries in a batch and flushes every BATCH_INTERVAL_MS or BATCH_MAX_SIZE.
- * Returns a cleanup function to stop all streams.
+ * Reconcile Docker log streams with the latest successful container listing.
+ * A shared bounded queue preserves the existing batch and rate controls.
  */
-export function startLogStreamer(
-  containerIds: string[],
-  onBatch: LogBatchCallback,
-  dockerSocket = config.DOCKER_SOCKET,
-  containerNames?: Map<string, string>,
-): () => void {
+export function startLogStreamer(onBatch: LogBatchCallback, dockerSocket = config.DOCKER_SOCKET) {
   const monitoringCfg = getMonitoringConfig();
-  const controllers: AbortController[] = [];
+  const sources = new Map<
+    string,
+    {
+      controller?: AbortController;
+      since?: number;
+      lastPosition?: string;
+      redact: (message: string) => string;
+    }
+  >();
   const batch: LogEntry[] = [];
-  const buckets = new Map<string, TokenBucket>();
-
-  const maxLinesPerSec = monitoringCfg.logMaxLinesPerSec;
+  let stopped = false;
 
   const flush = () => {
-    if (batch.length > 0) {
-      const entries = batch.splice(0, batch.length);
-      onBatch(entries);
-    }
+    if (batch.length > 0) onBatch(batch.splice(0, batch.length));
   };
-
   const interval = setInterval(flush, monitoringCfg.logBatchIntervalMs || BATCH_INTERVAL_MS);
 
-  for (const containerId of containerIds) {
-    const bucket = maxLinesPerSec > 0 ? new TokenBucket(maxLinesPerSec, maxLinesPerSec) : null;
-    if (bucket) buckets.set(containerId, bucket);
+  function syncContainers(containers: LogContainer[], since?: number) {
+    if (stopped) return;
+    const running = new Set(containers.map(({ id }) => id));
+    for (const [id, source] of sources) {
+      if (running.has(id)) continue;
+      source.controller?.abort();
+      sources.delete(id);
+    }
 
-    const canAccept = () => {
-      return monitoringCfg.logMaxBufferSize <= 0 || batch.length < monitoringCfg.logMaxBufferSize;
-    };
-
-    attachToContainerLogs(
-      containerId,
-      dockerSocket,
-      (entry) => {
-        if (monitoringCfg.logSampleRate < 1.0 && Math.random() >= monitoringCfg.logSampleRate) {
-          return;
-        }
-        if (bucket && !bucket.consume()) return;
-        batch.push(entry);
-        if (batch.length >= BATCH_MAX_SIZE) {
-          flush();
-        }
-      },
-      containerNames,
-      canAccept,
-    ).then((controller) => {
-      controllers.push(controller);
-    });
+    for (const container of containers) {
+      const current = sources.get(container.id) ?? { since, redact: createLogMessageRedactor() };
+      if (current.controller) continue;
+      const controller = new AbortController();
+      current.controller = controller;
+      sources.set(container.id, current);
+      const isHiAi = isHiAiContainer(container);
+      const max = monitoringCfg.logMaxLinesPerSec;
+      const bucket = max > 0 ? new TokenBucket(max, max) : null;
+      const canAccept = () =>
+        monitoringCfg.logMaxBufferSize <= 0 || batch.length < monitoringCfg.logMaxBufferSize;
+      const resumeAfter = current.lastPosition;
+      void attachToContainerLogs(
+        container,
+        dockerSocket,
+        controller,
+        (entry) => {
+          if (controller.signal.aborted) return;
+          const timestamp = Date.parse(entry.timestamp);
+          // Docker's "since" cursor has second granularity. Compare the full
+          // UTC timestamp to drop replayed frames when the same stream resumes.
+          const position = /^([\d-]+T[\d:]+)(?:\.(\d{1,9}))?Z$/.exec(entry.timestamp);
+          if (position) {
+            const value = position[1] + (position[2] ?? "").padEnd(9, "0");
+            if (resumeAfter && value <= resumeAfter) return;
+            if (!current.lastPosition || value > current.lastPosition) current.lastPosition = value;
+          }
+          if (Number.isFinite(timestamp))
+            current.since = Math.max(current.since ?? timestamp, timestamp);
+          const message = current.redact(entry.message);
+          if (isHiAi) recordHiAiDockerLog(message);
+          if (monitoringCfg.logSampleRate < 1 && Math.random() >= monitoringCfg.logSampleRate)
+            return;
+          if (bucket && !bucket.consume()) return;
+          batch.push({ ...entry, message });
+          if (batch.length >= BATCH_MAX_SIZE) flush();
+        },
+        canAccept,
+        current.since,
+      ).finally(() => {
+        if (current.controller === controller) current.controller = undefined;
+      });
+    }
   }
 
-  return () => {
+  function stop() {
+    stopped = true;
     clearInterval(interval);
+    for (const source of sources.values()) source.controller?.abort();
+    sources.clear();
     flush();
-    for (const controller of controllers) {
-      controller.abort();
-    }
-  };
+  }
+
+  return { syncContainers, stop };
 }
 
-/**
- * List running containers via Docker Engine API.
- */
-export async function listContainers(
-  dockerSocket = config.DOCKER_SOCKET,
-): Promise<Array<{ id: string; name: string }>> {
-  try {
-    const { url: baseUrl, opts } = dockerFetchOpts(dockerSocket);
-    const response = await fetch(
-      `${baseUrl}${getMonitoringConfig().dockerApiPrefix}/containers/json`,
-      opts,
-    );
-
-    if (!response.ok) return [];
-
-    const containers = (await response.json()) as Array<{
-      Id: string;
-      Names: string[];
-    }>;
-
-    return containers.map((c) => ({
-      id: c.Id,
-      name: c.Names?.[0]?.replace(/^\//, "") ?? c.Id.substring(0, 12),
-    }));
-  } catch {
-    return [];
+/** A temporary Docker API failure is distinct from a successful empty listing. */
+export async function listContainers(dockerSocket = config.DOCKER_SOCKET): Promise<LogContainer[]> {
+  const { url: baseUrl, opts } = dockerFetchOpts(dockerSocket, AbortSignal.timeout(5_000));
+  const response = await fetch(
+    `${baseUrl}${getMonitoringConfig().dockerApiPrefix}/containers/json`,
+    opts,
+  );
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error(`Docker container discovery HTTP ${response.status}`);
   }
+  const containers = (await response.json()) as Array<{
+    Id: string;
+    Names: string[];
+    Image?: string;
+    Labels?: Record<string, string>;
+  }>;
+  return containers.map((container) => ({
+    id: container.Id,
+    name: container.Names?.[0]?.replace(/^\//, "") ?? container.Id.substring(0, 12),
+    image: container.Image,
+    repository: container.Labels?.["org.opencontainers.image.source"],
+  }));
 }

@@ -1,4 +1,8 @@
 import { Elysia } from "elysia";
+import {
+  appendDependencyMetrics,
+  recordObserveRedisFailure,
+} from "../monitoring/dependency-signals.js";
 
 interface MetricsData {
   requestCount: number;
@@ -20,8 +24,9 @@ const metrics: MetricsData = {
 
 /** Increment the rate-limiter fall-open counter. Called when Redis is unavailable
  *  and the rate limiter intentionally allows the request through (fail-open). */
-export function recordRateLimiterFallOpen(): void {
+export function recordRateLimiterFallOpen(error?: unknown): void {
   metrics.rateLimiterFallOpenCount++;
+  recordObserveRedisFailure(error);
 }
 
 /** DB pool stats — updated externally via `setDbPoolStats`. */
@@ -109,5 +114,6 @@ export const metricsPlugin = new Elysia().use(metricsMiddleware).get("/metrics",
   lines.push("# TYPE hiai_observe_rate_limiter_fall_open_total counter");
   lines.push(`hiai_observe_rate_limiter_fall_open_total ${metrics.rateLimiterFallOpenCount}`);
 
+  appendDependencyMetrics(lines);
   return `${lines.join("\n")}\n`;
 });

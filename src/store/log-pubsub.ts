@@ -1,5 +1,6 @@
 import { Redis } from "ioredis";
 import { config } from "../lib/config.js";
+import { redactLogEntry } from "../lib/log-redaction.js";
 import { logger } from "../lib/logger.js";
 import type { LogEntry } from "../monitoring/log-streamer.js";
 import { redis } from "./redis.js";
@@ -24,7 +25,7 @@ function getSubscriber(): Redis {
  * Also stores in a Redis list for recent log retrieval.
  */
 export async function publishLog(entry: LogEntry): Promise<void> {
-  const payload = JSON.stringify(entry);
+  const payload = JSON.stringify(redactLogEntry(entry));
 
   try {
     await redis.publish(`${LOGS_CHANNEL_PREFIX}${entry.container_id}`, payload);
@@ -55,7 +56,7 @@ export async function subscribeLogs(
   const handler = (ch: string, message: string) => {
     if (ch === channel) {
       try {
-        callback(JSON.parse(message));
+        callback(redactLogEntry(JSON.parse(message) as LogEntry));
       } catch {
         // ignore parse errors
       }
@@ -81,7 +82,7 @@ export async function subscribeAllLogs(callback: (entry: LogEntry) => void): Pro
   const handler = (_pattern: string, ch: string, message: string) => {
     if (ch === LOGS_ALL_CHANNEL) return; // skip the literal wildcard channel
     try {
-      callback(JSON.parse(message));
+      callback(redactLogEntry(JSON.parse(message) as LogEntry));
     } catch {
       // ignore parse errors
     }
@@ -106,7 +107,7 @@ export async function getRecentLogs(containerId: string, count = 100): Promise<L
   return raw
     .map((r) => {
       try {
-        return JSON.parse(r) as LogEntry;
+        return redactLogEntry(JSON.parse(r) as LogEntry);
       } catch {
         return null;
       }

@@ -95,10 +95,11 @@ export const logsPlugin = new Elysia({ prefix: "/api/logs" })
         set,
       });
       if (!isScope(scope)) return scope;
-      const { container, level, search, regex, fuzzy, from, to, limit, offset } = query;
+      const { container, level, search, regex, fuzzy, traceId, from, to, limit, offset } = query;
       const scoped = {
         projectId: scope.projectId,
         includeHostLogs: scope.admin && !scope.projectId,
+        traceId: traceId?.toLowerCase(),
       };
 
       // Regex search uses PostgreSQL ~ operator
@@ -173,6 +174,9 @@ export const logsPlugin = new Elysia({ prefix: "/api/logs" })
         search: t.Optional(t.String()),
         regex: t.Optional(t.String()),
         fuzzy: t.Optional(t.String()),
+        traceId: t.Optional(t.String({ pattern: "^(?!0{32}$)[A-Fa-f0-9]{32}$" })),
+        projectId: t.Optional(t.String()),
+        tenantId: t.Optional(t.String()),
         from: t.Optional(t.String()),
         to: t.Optional(t.String()),
         limit: t.Optional(t.Numeric()),

@@ -184,15 +184,18 @@ export const tracesRoutes = new Elysia({ prefix: "/api/traces" })
   // Workflow run detail with step timeline
   .get(
     "/workflows/:id",
-    async ({ params, request, set }) => {
+    async ({ params, query, request, set }) => {
       try {
         const scope = await applyScope({
           request,
+          query,
           set,
         });
         if (!isScope(scope)) return scope;
 
-        const result = await getTraceDetail(params.id);
+        const result = scope.projectId
+          ? await getTraceDetail(params.id, scope.projectId)
+          : await getTraceDetail(params.id);
         const rowProjectId = result?.spans[0]?.projectId;
         if (!result || !assertResourceProject(rowProjectId, scope.projectId, scope.admin)) {
           set.status = 404;
@@ -208,21 +211,28 @@ export const tracesRoutes = new Elysia({ prefix: "/api/traces" })
       params: t.Object({
         id: t.String(),
       }),
+      query: t.Object({
+        projectId: t.Optional(t.String()),
+        tenantId: t.Optional(t.String()),
+      }),
     },
   )
 
   // Full trace detail with span tree
   .get(
     "/:id",
-    async ({ params, request, set }) => {
+    async ({ params, query, request, set }) => {
       try {
         const scope = await applyScope({
           request,
+          query,
           set,
         });
         if (!isScope(scope)) return scope;
 
-        const result = await getTraceDetail(params.id);
+        const result = scope.projectId
+          ? await getTraceDetail(params.id, scope.projectId)
+          : await getTraceDetail(params.id);
         const rowProjectId = result?.spans[0]?.projectId;
         if (!result || !assertResourceProject(rowProjectId, scope.projectId, scope.admin)) {
           set.status = 404;
@@ -237,6 +247,10 @@ export const tracesRoutes = new Elysia({ prefix: "/api/traces" })
     {
       params: t.Object({
         id: t.String(),
+      }),
+      query: t.Object({
+        projectId: t.Optional(t.String()),
+        tenantId: t.Optional(t.String()),
       }),
     },
   );

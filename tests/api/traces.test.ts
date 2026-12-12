@@ -375,6 +375,14 @@ describe("GET /api/traces/:id (detail)", () => {
     expect(getTraceDetailMock).toHaveBeenCalledWith(TRACE_ID);
   });
 
+  it("passes the explicitly selected project into the detail query", async () => {
+    const response = await tracesRoutes.handle(
+      new Request(`http://localhost/api/traces/${TRACE_ID}?projectId=${PROJECT_ID}`),
+    );
+    expect(response.status).toBe(200);
+    expect(getTraceDetailMock).toHaveBeenCalledWith(TRACE_ID, PROJECT_ID);
+  });
+
   it("returns 404 when trace is missing", async () => {
     getTraceDetailMock.mockReset();
     getTraceDetailMock.mockResolvedValueOnce(null);

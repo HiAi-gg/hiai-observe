@@ -692,6 +692,8 @@ Search logs with filters.
 - `limit` (number, optional, default 100)
 - `offset` (number, optional, default 0)
 
+Pass `traceId` to match an indexed OTLP trace ID (32 hexadecimal characters) within the same project scope. Results expose optional `traceId` and `spanId` fields. Historical rows keep their original raw metadata and are not backfilled into the indexed fields.
+
 **Response:**
 ```json
 {

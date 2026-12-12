@@ -27,9 +27,19 @@ if (!url) {
 }
 
 const dir = "./drizzle";
-const sql = postgres(url, { max: 1 });
+const client = postgres(url, { max: 1 });
+const sql = await client.reserve();
 
 try {
+  // Wait between attempts outside a SQL statement. A blocking lock query
+  // would hold a transaction snapshot while CREATE INDEX CONCURRENTLY waits.
+  for (;;) {
+    const [lock] = await sql<{ acquired: boolean }[]>`
+      SELECT pg_try_advisory_lock(hashtextextended(current_schema() || ':hiai-observe-migrations', 0))
+        AS acquired`;
+    if (lock?.acquired) break;
+    await Bun.sleep(250);
+  }
   await sql`CREATE TABLE IF NOT EXISTS _migrations (
     name text PRIMARY KEY,
     applied_at timestamptz NOT NULL DEFAULT now()
@@ -50,18 +60,27 @@ try {
       const statements = content
         .split(";")
         .map((s) => s.trim())
-        .filter((s) => s.length > 0 && !s.split("\n").every((line) => {
-          const t = line.trim();
-          return t === "" || t.startsWith("--");
-        }));
+        .filter(
+          (s) =>
+            s.length > 0 &&
+            !s.split("\n").every((line) => {
+              const t = line.trim();
+              return t === "" || t.startsWith("--");
+            }),
+        );
       for (const statement of statements) {
         await sql.unsafe(statement);
       }
     } else {
       // Apply atomically so a crash mid-migration rolls back cleanly.
-      await sql.begin(async (tx) => {
-        await tx.unsafe(content);
-      });
+      await sql`BEGIN`;
+      try {
+        await sql.unsafe(content);
+        await sql`COMMIT`;
+      } catch (error) {
+        await sql`ROLLBACK`;
+        throw error;
+      }
     }
 
     await sql`INSERT INTO _migrations (name) VALUES (${file})`;
@@ -72,7 +91,8 @@ try {
   console.log(applied > 0 ? `Migrations applied (${applied})` : "Migrations up to date");
 } catch (err) {
   console.error("Migration failed:", err);
-  process.exit(1);
+  process.exitCode = 1;
 } finally {
-  await sql.end();
+  sql.release();
+  await client.end();
 }

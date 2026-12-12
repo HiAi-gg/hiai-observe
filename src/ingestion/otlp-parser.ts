@@ -228,6 +228,8 @@ export interface ParsedOtlpLogRow {
   message: string;
   level: string | undefined;
   timestamp: Date;
+  traceId?: string;
+  spanId?: string;
   raw: unknown;
 }
 
@@ -310,6 +312,11 @@ export function parseOTLPLogs(resourceLogs: unknown[], projectId: string): Parse
           rec.attributes as Array<{ key: string; value: Record<string, unknown> }>,
         );
 
+        const rawTraceId = hexBytesOrUndefined(rec.traceId);
+        const rawSpanId = hexBytesOrUndefined(rec.spanId);
+        const traceId = normalizedLogId(rawTraceId, 32);
+        const spanId = normalizedLogId(rawSpanId, 16);
+
         rows.push({
           projectId,
           containerId: containerId.slice(0, 128),
@@ -318,6 +325,8 @@ export function parseOTLPLogs(resourceLogs: unknown[], projectId: string): Parse
           message: body,
           level,
           timestamp: ts,
+          traceId,
+          spanId,
           raw: {
             body: rec.body,
             severityText: typeof severityText === "string" ? severityText : null,
@@ -330,8 +339,8 @@ export function parseOTLPLogs(resourceLogs: unknown[], projectId: string): Parse
             attributes: attrs,
             resource: resourceAttrs,
             scope: scopeName ? { name: scopeName } : null,
-            traceId: hexBytesOrUndefined(rec.traceId),
-            spanId: hexBytesOrUndefined(rec.spanId),
+            traceId: rawTraceId,
+            spanId: rawSpanId,
             observedTimeUnixNano: longToStringSafe(rec.observedTimeUnixNano),
           },
         });
@@ -340,6 +349,12 @@ export function parseOTLPLogs(resourceLogs: unknown[], projectId: string): Parse
   }
 
   return rows;
+}
+
+function normalizedLogId(value: string | undefined, length: 16 | 32): string | undefined {
+  return value?.length === length && /^[0-9a-f]+$/i.test(value) && /[1-9a-f]/i.test(value)
+    ? value.toLowerCase()
+    : undefined;
 }
 
 function longToStringSafe(v: unknown): string | null {

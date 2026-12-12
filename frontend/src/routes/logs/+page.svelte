@@ -1,4 +1,5 @@
 <script lang="ts">
+import { resolve } from "$app/paths";
 import {
   createSavedSearch,
   deleteSavedSearch,
@@ -10,6 +11,7 @@ import {
   type LogEntry,
   type LogStats,
   type LogVolumeBucket,
+  logTraceReference,
   type SavedSearch,
 } from "#lib/api.js";
 import AnsiText from "#lib/components/AnsiText.svelte";
@@ -743,6 +745,7 @@ function formatBucketLabel(time: string): string {
           {#each logs as log (log.id)}
             {@const isJsonMsg = isJson(stripAnsi(log.message))}
             {@const isStack = isStackTrace(stripAnsi(log.message))}
+            {@const trace = logTraceReference(log)}
             <tr class="border-b border-[var(--border)] {levelBg(log.level)} align-top">
               <td class="whitespace-nowrap px-3 py-1 text-[var(--muted-foreground)]">
                 {new Date(log.timestamp).toLocaleTimeString()}
@@ -786,6 +789,12 @@ function formatBucketLabel(time: string): string {
                   {/if}
                 {:else}
                   {@html ansiToHtml(log.message)}
+                {/if}
+                {#if trace}
+                  <a
+                    class="ml-2 text-xs text-[var(--primary)] hover:underline"
+                    href={resolve("/traces/[id]", { id: trace.id }) + "?" + new URLSearchParams({ projectId: trace.projectId })}
+                  >View trace</a>
                 {/if}
               </td>
             </tr>

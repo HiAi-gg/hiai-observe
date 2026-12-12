@@ -10,21 +10,30 @@ let error = $state<string | null>(null);
 let selectedSpan = $state<TraceSpan | null>(null);
 
 const traceId = $derived(page.params.id ?? "");
+const projectId = $derived(page.url.searchParams.get("projectId") ?? undefined);
+
+let requestSequence = 0;
 
 async function load() {
+  const sequence = ++requestSequence;
   try {
     loading = true;
     error = null;
+    trace = null;
+    selectedSpan = null;
     if (!traceId) {
       error = "Missing trace ID";
       loading = false;
       return;
     }
-    trace = await getTrace(traceId);
+    const result = await getTrace(traceId, projectId);
+    if (sequence === requestSequence) trace = result;
   } catch (e) {
-    error = e instanceof Error ? e.message : "Failed to load trace";
+    if (sequence === requestSequence) {
+      error = e instanceof Error ? e.message : "Failed to load trace";
+    }
   } finally {
-    loading = false;
+    if (sequence === requestSequence) loading = false;
   }
 }
 
@@ -46,7 +55,7 @@ function buildSpanTree(spans: TraceSpan[], traceStart: string): SpanWithDepth[] 
   function getDepth(span: TraceSpan): number {
     let depth = 0;
     let pid = span.parent_span_id ?? undefined;
-    while (pid) {
+    while (pid && depth < spans.length) {
       depth++;
       const parent = spanMap.get(pid);
       pid = parent?.parent_span_id ?? undefined;

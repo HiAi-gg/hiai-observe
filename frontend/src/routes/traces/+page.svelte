@@ -156,8 +156,8 @@ function durationColor(ms: number): string {
               class="cursor-pointer transition-colors hover:bg-[var(--primary)]/5 group"
               role="link"
               tabindex="0"
-              onclick={() => goto(`/traces/${trace.id}`)}
-              onkeydown={(e) => { if (e.key === 'Enter') goto(`/traces/${trace.id}`); }}
+              onclick={() => goto(`/traces/${encodeURIComponent(trace.trace_id)}`)}
+              onkeydown={(e) => { if (e.key === 'Enter') goto(`/traces/${encodeURIComponent(trace.trace_id)}`); }}
             >
               <td class="px-4 py-3.5">
                 <code class="rounded bg-[var(--accent)] px-1.5 py-0.5 text-xs font-mono text-[var(--muted-foreground)] group-hover:text-[var(--primary)] transition-colors">{(trace.trace_id || trace.id || "").slice(0, 12)}…</code>

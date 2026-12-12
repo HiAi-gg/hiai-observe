@@ -42,6 +42,7 @@ import {
   getStorage,
   getTeamMembers,
   getTrace,
+  logTraceReference,
   getTraces,
   rotateApiKey,
   searchAll,
@@ -484,14 +485,59 @@ describe("API client", () => {
   });
 
   describe("traces", () => {
-    it("getTrace fetches /api/traces/:id", async () => {
-      const data = { id: "t1", trace_id: "abc", name: "test", spans: [] };
+    it("reads a scoped trace detail and maps the server spans", async () => {
+      currentProject.current = "prior";
+      const data = {
+        traceId: "trace-a",
+        spans: [
+          {
+            id: "database-span",
+            spanId: "span-a",
+            name: "test",
+            startTime: "2026-12-12T10:00:00Z",
+            endTime: "2026-12-12T10:00:02Z",
+            parentSpanId: null,
+            kind: null,
+            status: "ok",
+            attributes: null,
+          },
+        ],
+      };
       const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(mockResponse(data));
 
-      const result = await getTrace("t1");
+      const result = await getTrace("trace-a", "selected");
+      expect(fetchSpy.mock.calls[0]![0]).toContain("/api/traces/trace-a?projectId=selected");
+      expect(result).toMatchObject({
+        id: "database-span",
+        trace_id: "trace-a",
+        name: "test",
+        duration_ms: 2000,
+        status: "ok",
+        spans: [{ span_id: "span-a", kind: "INTERNAL", attributes: {} }],
+      });
+    });
 
-      expect(fetchSpy.mock.calls[0]![0]).toContain("/api/traces/t1");
-      expect(result).toEqual(data);
+    it("offers a trace link only for valid IDs on project logs", () => {
+      const row = {
+        id: "log",
+        container: "fixture",
+        message: "test",
+        level: "info" as const,
+        timestamp: "2026-12-12T10:00:00Z",
+        projectId: "00000000-0000-4000-8000-000000000001",
+      };
+      const traceId = "ABCDEF0123456789ABCDEF0123456789";
+      expect(logTraceReference({ ...row, traceId })).toEqual({
+        id: traceId.toLowerCase(),
+        projectId: row.projectId,
+      });
+      expect(logTraceReference({ ...row, traceId: null, raw: { traceId } })).toEqual({
+        id: traceId.toLowerCase(),
+        projectId: row.projectId,
+      });
+      expect(logTraceReference({ ...row, projectId: null, raw: { traceId } })).toBeNull();
+      expect(logTraceReference({ ...row, traceId: "invalid" })).toBeNull();
+      expect(logTraceReference({ ...row, traceId: "0".repeat(32) })).toBeNull();
     });
   });
 

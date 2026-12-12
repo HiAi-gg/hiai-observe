@@ -169,14 +169,16 @@ export async function getLogs(params?: {
   level?: string;
   search?: string;
   regex?: string;
+  traceId?: string;
   limit?: number;
   offset?: number;
 }) {
-  const qs = new URLSearchParams();
+  const qs = withProject(new URLSearchParams());
   if (params?.container) qs.set("container", params.container);
   if (params?.level) qs.set("level", params.level);
   if (params?.search) qs.set("search", params.search);
   if (params?.regex) qs.set("regex", params.regex);
+  if (params?.traceId) qs.set("traceId", params.traceId);
   if (params?.limit) qs.set("limit", String(params.limit));
   if (params?.offset) qs.set("offset", String(params.offset));
   return apiFetch<{
@@ -306,8 +308,55 @@ export async function getTraces(params?: {
   return { traces, total: res.total ?? 0 };
 }
 
-export async function getTrace(id: string) {
-  return apiFetch<TraceDetail>(`/api/traces/${id}`);
+interface RawTraceDetail {
+  traceId: string;
+  spans: Array<{
+    id: string;
+    spanId: string;
+    parentSpanId: string | null;
+    name: string;
+    kind: string | null;
+    startTime: string;
+    endTime: string;
+    status: string | null;
+    attributes: Record<string, unknown> | null;
+  }>;
+}
+
+export async function getTrace(id: string, projectId?: string): Promise<TraceDetail> {
+  const params = withProject(new URLSearchParams());
+  if (projectId) params.set("projectId", projectId);
+  const suffix = params.size ? `?${params}` : "";
+  const result = await apiFetch<RawTraceDetail>(`/api/traces/${encodeURIComponent(id)}${suffix}`);
+  const first = result.spans[0];
+  const root = result.spans.find((span) => !span.parentSpanId) ?? first;
+  if (!first || !root) throw new Error("Trace has no spans");
+  const end = result.spans.reduce(
+    (latest, span) => Math.max(latest, Date.parse(span.endTime)),
+    Date.parse(first.startTime),
+  );
+  const attributes = root.attributes ?? {};
+  return {
+    id: root.id,
+    trace_id: result.traceId,
+    name: root.name,
+    workflow:
+      typeof attributes["mastra.workflow"] === "string" ? attributes["mastra.workflow"] : undefined,
+    agent: typeof attributes["mastra.agent"] === "string" ? attributes["mastra.agent"] : undefined,
+    duration_ms: end - Date.parse(first.startTime),
+    status: root.status ?? "unset",
+    start_time: first.startTime,
+    spans: result.spans.map((span) => ({
+      span_id: span.spanId,
+      parent_span_id: span.parentSpanId ?? undefined,
+      name: span.name,
+      kind: span.kind ?? "INTERNAL",
+      start_time: span.startTime,
+      end_time: span.endTime,
+      attributes: span.attributes ?? {},
+      status: span.status ?? "unset",
+    })),
+  };
 }
 
 export async function getAlerts() {
@@ -582,6 +631,22 @@ export interface LogEntry {
   level: "info" | "warn" | "error" | "debug";
   message: string;
   timestamp: string;
+  projectId?: string | null;
+  traceId?: string | null;
+  raw?: unknown;
+}
+
+export function logTraceReference(log: LogEntry): { id: string; projectId: string } | null {
+  const projectId = log.projectId;
+  if (!projectId || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(projectId)) {
+    return null;
+  }
+  const embedded =
+    log.raw && typeof log.raw === "object" ? (log.raw as { traceId?: unknown }).traceId : undefined;
+  const id = log.traceId ?? embedded;
+  return typeof id === "string" && /^(?!0{32}$)[0-9a-f]{32}$/i.test(id)
+    ? { id: id.toLowerCase(), projectId }
+    : null;
 }
 
 export interface Trace {

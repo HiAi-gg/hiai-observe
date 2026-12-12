@@ -367,12 +367,17 @@ export const logs = pgTable(
     level: varchar("level", { length: 16 }),
     timestamp: timestamp("timestamp", { mode: "date" }).notNull(),
     raw: jsonb("raw"),
+    traceId: text("trace_id"),
+    spanId: text("span_id"),
   },
   (t) => [
     index("logs_container_id_idx").on(t.containerId),
     index("logs_timestamp_idx").on(t.timestamp),
     index("logs_container_timestamp_idx").on(t.containerId, t.timestamp),
     index("logs_project_timestamp_idx").on(t.projectId, t.timestamp),
+    index("logs_project_trace_timestamp_idx")
+      .on(t.projectId, t.traceId, t.timestamp.desc())
+      .where(sql`${t.traceId} is not null`),
   ],
 );
 

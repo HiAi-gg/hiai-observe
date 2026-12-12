@@ -10,6 +10,7 @@ interface SearchLogsParams {
   includeHostLogs?: boolean;
   container?: string;
   level?: string;
+  traceId?: string;
   search?: string;
   from?: Date;
   to?: Date;
@@ -32,6 +33,8 @@ export async function insertLogs(
      * so downstream consumers can rely on `raw` always being `unknown | null`.
      */
     raw?: unknown;
+    traceId?: string;
+    spanId?: string;
   }>,
 ): Promise<void> {
   if (entries.length === 0) return;
@@ -49,6 +52,8 @@ export async function insertLogs(
     // is semantically clearer than `undefined` slipping through the ORMs
     // type check.
     raw: e.raw ?? null,
+    traceId: e.traceId ?? null,
+    spanId: e.spanId ?? null,
   }));
 
   for (let i = 0; i < rows.length; i += 500) {
@@ -57,7 +62,11 @@ export async function insertLogs(
   }
 }
 
-function projectScopeConditions(params: { projectId?: string; includeHostLogs?: boolean }) {
+function logScopeConditions(params: {
+  projectId?: string;
+  includeHostLogs?: boolean;
+  traceId?: string;
+}) {
   const conditions = [];
   if (params.projectId) {
     conditions.push(eq(logs.projectId, params.projectId));
@@ -65,13 +74,14 @@ function projectScopeConditions(params: { projectId?: string; includeHostLogs?: 
     // Tenant path must always pass projectId; this branch is a safe default.
     conditions.push(sql`false`);
   }
+  if (params.traceId) conditions.push(eq(logs.traceId, params.traceId));
   return conditions;
 }
 
 export async function searchLogs(params: SearchLogsParams) {
   const { container, level, search, from, to, limit = 100, offset = 0 } = params;
 
-  const conditions = [...projectScopeConditions(params)];
+  const conditions = logScopeConditions(params);
   if (container) conditions.push(eq(logs.containerId, container));
   if (level) conditions.push(eq(logs.level, level));
   if (search) conditions.push(ilike(logs.message, `%${search.replace(/[%_]/g, "\\$&")}%`));
@@ -89,7 +99,7 @@ export async function searchLogs(params: SearchLogsParams) {
 }
 
 export async function getLogContainers(params?: { projectId?: string; includeHostLogs?: boolean }) {
-  const conditions = [...projectScopeConditions(params ?? {})];
+  const conditions = [...logScopeConditions(params ?? {})];
   const where = conditions.length > 0 ? and(...conditions) : undefined;
   return db
     .select({
@@ -110,7 +120,7 @@ export async function clearLogs(opts?: {
   includeHostLogs?: boolean;
 }): Promise<number> {
   const before = opts?.before;
-  const conditions = [...projectScopeConditions(opts ?? {})];
+  const conditions = [...logScopeConditions(opts ?? {})];
   if (before) conditions.push(lte(logs.timestamp, before));
   const where = conditions.length > 0 ? and(...conditions) : undefined;
   const result = await db.delete(logs).where(where).returning({ id: logs.id });
@@ -120,6 +130,7 @@ export async function clearLogs(opts?: {
 interface SearchLogsRegexParams {
   projectId?: string;
   includeHostLogs?: boolean;
+  traceId?: string;
   pattern: string;
   container?: string;
   level?: string;
@@ -144,7 +155,7 @@ export async function searchLogsRegex(params: SearchLogsRegexParams) {
     return { logs: [], total: 0, limit, offset };
   }
 
-  const conditions = [...projectScopeConditions(params)];
+  const conditions = logScopeConditions(params);
   // Use PostgreSQL ~ operator for regex matching
   conditions.push(sql`${logs.message} ~ ${pattern}`);
   if (container) conditions.push(eq(logs.containerId, container));
@@ -165,6 +176,7 @@ export async function searchLogsRegex(params: SearchLogsRegexParams) {
 interface SearchLogsFuzzyParams {
   projectId?: string;
   includeHostLogs?: boolean;
+  traceId?: string;
   term: string;
   container?: string;
   level?: string;
@@ -178,7 +190,7 @@ interface SearchLogsFuzzyParams {
 export async function searchLogsFuzzy(params: SearchLogsFuzzyParams) {
   const { term, container, level, from, to, limit = 100, offset = 0, threshold = 0.1 } = params;
 
-  const conditions = [...projectScopeConditions(params)];
+  const conditions = logScopeConditions(params);
   // Use pg_trgm similarity() for fuzzy matching — requires CREATE EXTENSION IF NOT EXISTS pg_trgm
   conditions.push(sql`similarity(${logs.message}, ${term}) > ${threshold}`);
   if (container) conditions.push(eq(logs.containerId, container));

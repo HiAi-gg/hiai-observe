@@ -154,14 +154,17 @@ export async function countTraceSpans(projectId: string, traceId: string): Promi
 
 // ── Trace detail ────────────────────────────────────────────────────────
 
-export async function getTraceDetail(traceId: string) {
+export async function getTraceDetail(traceId: string, projectId?: string) {
   const rows = await db
     .select()
     .from(traces)
-    .where(eq(traces.traceId, traceId))
+    .where(
+      and(eq(traces.traceId, traceId), projectId ? eq(traces.projectId, projectId) : undefined),
+    )
     .orderBy(asc(traces.startTime));
 
-  if (rows.length === 0) return null;
+  const rootScope = rows[0]?.projectId;
+  if (!rootScope || rows.some((row) => row.projectId !== rootScope)) return null;
 
   return { traceId, spans: rows };
 }

@@ -154,12 +154,25 @@ export const issuesPlugin = new Elysia({ prefix: "/api" })
         return { error: "No valid fields to update" };
       }
 
-      const updated = await db
-        .update(issues)
-        .set(updateData)
-        .where(eq(issues.id, params.id))
-        .returning();
+      const expectedCount = body.expectedCount;
+      if (expectedCount !== undefined && (body.status !== "resolved" || body.assignedTo !== undefined)) {
+        set.status = 400;
+        return { error: "expectedCount is only supported when resolving an issue" };
+      }
+      const condition = expectedCount === undefined
+        ? eq(issues.id, params.id)
+        : and(eq(issues.id, params.id), eq(issues.projectId, existing[0].projectId),
+              eq(issues.count, expectedCount), eq(issues.status, "unresolved"));
+      const updated = await db.update(issues).set(updateData).where(condition).returning();
 
+      if (!updated[0] && expectedCount !== undefined) {
+        const [latest] = await db.select().from(issues).where(
+          and(eq(issues.id, params.id), eq(issues.projectId, existing[0].projectId)),
+        ).limit(1);
+        if (latest?.status === "resolved" && latest.count === expectedCount) return latest;
+        set.status = latest ? 409 : 404;
+        return { error: latest ? "Issue changed before resolution" : "Issue not found" };
+      }
       if (!updated[0]) {
         set.status = 404;
         return { error: "Issue not found" };
@@ -170,6 +183,7 @@ export const issuesPlugin = new Elysia({ prefix: "/api" })
       params: t.Object({ id: t.String({ format: "uuid" }) }),
       body: t.Object({
         status: t.Optional(t.String()),
+        expectedCount: t.Optional(t.Integer({ minimum: 1 })),
         assignedTo: t.Optional(t.Union([t.String({ format: "uuid" }), t.Literal("")])),
       }),
     },

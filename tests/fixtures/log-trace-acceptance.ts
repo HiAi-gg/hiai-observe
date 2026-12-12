@@ -16,6 +16,7 @@ const app = new Elysia().use(otlpRoutes).use(logsPlugin).use(tracesRoutes);
 const traceId = "1020304050607080a0b0c0d0e0f01234";
 const differentTraceId = "1120304050607080a0b0c0d0e0f01234";
 const spanId = "1234567890abcdef";
+const upperLegacyId = "0123456789ABCDEF1234567890ABCDEF";
 const projectIds = ["6daf77c1-c714-49f7-bd65-bce53d201001", "6daf77c1-c714-49f7-bd65-bce53d201002"];
 const keys = ["testa001-only-observe-fixture", "testb002-only-observe-fixture"];
 const adminKey = process.env.ADMIN_API_KEY!;
@@ -51,6 +52,23 @@ await insertTraces(
   ),
 );
 
+await insertTraces([
+  {
+    projectId: projectIds[0]!,
+    traceId: upperLegacyId,
+    spanId,
+    parentSpanId: null,
+    name: "historical uppercase OTLP span",
+    kind: "INTERNAL",
+    startTimeUnixNano: "1781950657000000000",
+    endTimeUnixNano: "1781950659000000000",
+    attributes: {},
+    status: "ok",
+    statusMessage: null,
+    events: [],
+  },
+]);
+
 function head(key: string) {
   return { authorization: "Bearer " + key, "content-type": "application/json" };
 }
@@ -76,6 +94,9 @@ for (const [index, key] of keys.entries()) {
                     body: { stringValue: "fixture off-trace " + index },
                   },
                   { traceId: "0".repeat(32), body: { stringValue: "fixture no trace " + index } },
+                  ...(index === 0
+                    ? [{ traceId: upperLegacyId, body: { stringValue: "historical trace log" } }]
+                    : []),
                 ],
               },
             ],
@@ -139,6 +160,17 @@ for (const [index, key] of keys.entries()) {
 }
 await get(tracePath, adminKey, 404);
 await get("/api/logs?traceId=invalid", keys[0]!, 422);
+const historicLogs = await get("/api/logs?traceId=" + upperLegacyId, keys[0]!);
+assert.equal(Number(historicLogs.data.total), 1);
+const historicalPath = "/api/traces/" + historicLogs.data.logs[0].traceId;
+const oldSpan = await get(historicalPath, keys[0]!);
+assert.deepEqual(
+  oldSpan.spans.map((span: { name: string }) => span.name),
+  ["historical uppercase OTLP span"],
+);
+await get(historicalPath, keys[1]!, 404);
+await get(historicalPath + "?projectId=" + projectIds[1]!, adminKey, 404);
+
 console.log(
   "PASS OTLP JSON, correlation in all log searches, two isolated tenants, scoped trace and workflow details, and no ambiguous admin trace.",
 );

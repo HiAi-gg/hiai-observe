@@ -2,7 +2,7 @@
  * Traces data access layer.
  */
 
-import { and, asc, count, desc, eq, gte, lte, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, lte, type SQL, sql } from "drizzle-orm";
 import { db } from "./db.js";
 import { traces } from "./schema.js";
 
@@ -155,13 +155,16 @@ export async function countTraceSpans(projectId: string, traceId: string): Promi
 // ── Trace detail ────────────────────────────────────────────────────────
 
 export async function getTraceDetail(traceId: string, projectId?: string) {
-  const rows = await db
-    .select()
-    .from(traces)
-    .where(
-      and(eq(traces.traceId, traceId), projectId ? eq(traces.projectId, projectId) : undefined),
-    )
-    .orderBy(asc(traces.startTime));
+  const projectCondition = projectId ? eq(traces.projectId, projectId) : undefined;
+  const readSpans = (idCondition: SQL) =>
+    db.select().from(traces).where(and(idCondition, projectCondition)).orderBy(asc(traces.startTime));
+  let rows = await readSpans(eq(traces.traceId, traceId));
+
+  // Legacy OTLP JSON spans can use any case. Keep the direct index lookup for
+  // canonical IDs and restrict compatibility search to one resolved project.
+  if (!rows.length && projectId && /^[a-f0-9]{32}$/i.test(traceId)) {
+    rows = await readSpans(sql`lower(${traces.traceId}) = ${traceId.toLowerCase()}`);
+  }
 
   const rootScope = rows[0]?.projectId;
   if (!rootScope || rows.some((row) => row.projectId !== rootScope)) return null;

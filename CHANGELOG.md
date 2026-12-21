@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-21
+
+### Security
+- Update the test runner to Vite 7.3.8 and the dashboard to Vite 8.4.5, SvelteKit 3.5.3 and Svelte 5.63.0. Use TypeScript 7.1.2 for the API.
+
 ### Fixed
 - Staff UI API client no longer concatenates Vite's relative `BASE_URL` (`./`) onto `location.origin`, which produced `https://host:8449./api/dashboard` and crashed `fetch`. Browser calls use same-origin `/api/...`.
 

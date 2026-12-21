@@ -1,6 +1,6 @@
 {
   "name": "hiai-observe",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "type": "module",
   "workspaces": [
     "packages/hiai-observe"
@@ -39,13 +39,14 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "vite": "7.3.8",
     "@biomejs/biome": "^2.5.10",
     "@types/bun": "^1.4.1",
     "@types/pg": "^8.20.0",
     "@vitest/coverage-v8": "5.1.2",
     "drizzle-kit": "^0.31.10",
     "husky": "^9.1.7",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   }
 }

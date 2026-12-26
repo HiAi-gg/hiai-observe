@@ -166,4 +166,6 @@ bun run start
 
 ### Capacity episode recovery
 
+Uptime monitors cannot reach private addresses by default. Set `OBSERVE_INTERNAL_MONITOR_ORIGINS` to a comma-separated list of exact origins, for example `http://admin:50200,http://kit:3000`, to allow HTTP monitors for those services. Scheme, host and port must match. Redirects from them and webhooks still follow the default block.
+
 Set `OBSERVE_CAPACITY_RECOVERY_PROJECT_ID` to the UUID of the capacity project to enable recovery for that project. The sender must already hold its scoped Sentry ingest grant. The API accepts fresh recovery observations against the latest acknowledged disk or inode critical event. Leave the variable unset to disable recovery.

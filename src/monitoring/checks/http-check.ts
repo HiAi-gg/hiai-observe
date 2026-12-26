@@ -1,4 +1,4 @@
-import { assertSafeHttpUrl, SsrfError } from "../../lib/ssrf.js";
+import { assertSafeHttpUrl, isListedMonitorOrigin, SsrfError } from "../../lib/ssrf.js";
 import { checkCert } from "./cert-check.js";
 
 export interface HttpCheckConfig {
@@ -40,7 +40,8 @@ export async function runHttpCheck(
     }
 
     const { config: appConfig } = await import("../../lib/config.js");
-    if (appConfig.NODE_ENV !== "test") {
+    const listed = isListedMonitorOrigin(url, appConfig.OBSERVE_INTERNAL_MONITOR_ORIGINS);
+    if (appConfig.NODE_ENV !== "test" && !listed) {
       await assertSafeHttpUrl(url);
     }
 

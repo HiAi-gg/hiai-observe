@@ -105,3 +105,25 @@ export async function assertSafeTcpTarget(host: string, port: number): Promise<v
     throw new SsrfError("TCP target is not allowed");
   }
 }
+
+/** True only for an origin the operator listed exactly: scheme, host and port must all match. */
+export function isListedMonitorOrigin(raw: string, list: string | undefined): boolean {
+  if (!list) return false;
+  try {
+    const url = new URL(raw);
+    if (url.username || url.password) return false;
+    return list
+      .split(",")
+      .map((entry) => entry.trim())
+      .filter(Boolean)
+      .some((entry) => {
+        try {
+          return new URL(entry).origin === url.origin;
+        } catch {
+          return false;
+        }
+      });
+  } catch {
+    return false;
+  }
+}

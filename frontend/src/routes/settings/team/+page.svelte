@@ -65,10 +65,10 @@ function getProjectName(id: string): string {
 }
 
 function roleBadgeColor(role: string): string {
-  if (role === "owner") return "bg-purple-900/40 text-purple-300";
-  if (role === "admin") return "bg-blue-900/40 text-blue-300";
-  if (role === "member") return "bg-emerald-900/40 text-emerald-300";
-  return "bg-slate-800/60 text-slate-400";
+  if (role === "owner") return "bg-violet/10 text-violet";
+  if (role === "admin") return "bg-info/10 text-info";
+  if (role === "member") return "bg-success/10 text-success";
+  return "bg-muted text-muted-foreground";
 }
 
 function getInitials(name: string): string {
@@ -155,10 +155,10 @@ async function handleDelete(id: string) {
 
   <!-- Error banner -->
   {#if error}
-    <div class="flex items-center gap-3 rounded-lg border border-[var(--destructive)]/50 bg-[color-mix(in_oklch,var(--destructive)_18%,transparent)] px-4 py-3 text-sm text-[var(--destructive)]">
+    <div class="flex items-center gap-3 rounded-lg border border-[var(--destructive)]/50 bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)] px-4 py-3 text-sm text-[var(--destructive)]">
       <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
       <span class="flex-1">{error}</span>
-      <button type="button" onclick={() => load()} class="rounded border border-[var(--destructive)]/50 px-2.5 py-1 text-xs text-[var(--destructive)] hover:bg-[color-mix(in_oklch,var(--destructive)_18%,transparent)] transition-colors">Retry</button>
+      <button type="button" onclick={() => load()} class="rounded border border-[var(--destructive)]/50 px-2.5 py-1 text-xs text-[var(--destructive)] hover:bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)] transition-colors">Retry</button>
     </div>
   {/if}
 
@@ -167,7 +167,7 @@ async function handleDelete(id: string) {
     <p class="text-sm text-[var(--muted-foreground)]">{total} team members</p>
     <button type="button"
       onclick={() => { showCreateForm = !showCreateForm; }}
-      class="inline-flex items-center gap-2 rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-medium text-white hover:bg-[var(--primary-hover)] transition-colors"
+      class="inline-flex items-center gap-2 rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-medium text-[var(--primary-foreground)] hover:bg-[var(--primary-hover)] transition-colors"
     >
       <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M12 4v16m8-8H4"/></svg>
       Add Member
@@ -213,7 +213,7 @@ async function handleDelete(id: string) {
         <button type="button"
           onclick={handleCreate}
           disabled={!newName.trim() || !newEmail.trim() || !newProjectId || creating}
-          class="rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-medium text-white hover:bg-[var(--primary-hover)] disabled:opacity-40 transition-colors"
+          class="rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-medium text-[var(--primary-foreground)] hover:bg-[var(--primary-hover)] disabled:opacity-40 transition-colors"
         >
           {creating ? "Adding..." : "Add Member"}
         </button>
@@ -273,7 +273,7 @@ async function handleDelete(id: string) {
                 <td class="px-4 py-3 text-xs text-[var(--muted-foreground)]">{getProjectName(member.projectId)}</td>
                 <td class="px-4 py-3 text-right">
                   <div class="flex items-center justify-end gap-2">
-                    <button type="button" onclick={saveEdit} class="rounded bg-[var(--primary)] px-2.5 py-1 text-xs font-medium text-white hover:bg-[var(--primary-hover)]">Save</button>
+                    <button type="button" onclick={saveEdit} class="rounded bg-[var(--primary)] px-2.5 py-1 text-xs font-medium text-[var(--primary-foreground)] hover:bg-[var(--primary-hover)]">Save</button>
                     <button type="button" onclick={cancelEdit} class="rounded border border-[var(--border)] px-2.5 py-1 text-xs text-[var(--muted-foreground)] hover:bg-[var(--accent)]">Cancel</button>
                   </div>
                 </td>

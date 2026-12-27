@@ -173,7 +173,7 @@ async function handleDelete() {
   <title>Alert Channels | HiAi Observe</title>
 </svelte:head>
 
-<div class="p-6 max-w-[1400px] mx-auto space-y-6">
+<div class="md:p-6 max-w-[1400px] mx-auto space-y-6">
   <!-- Header -->
   <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
     <div>
@@ -198,12 +198,12 @@ async function handleDelete() {
 
   <!-- Error banner -->
   {#if error}
-    <div class="flex items-center gap-3 rounded-lg border border-[var(--destructive)]/50 bg-[color-mix(in_oklch,var(--destructive)_18%,transparent)] px-4 py-3 text-sm text-[var(--destructive)]">
+    <div class="flex items-center gap-3 rounded-lg border border-[var(--destructive)]/50 bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)] px-4 py-3 text-sm text-[var(--destructive)]">
       <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
         <circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" />
       </svg>
       <span class="flex-1">{error}</span>
-      <button type="button" onclick={() => loadData()} class="rounded border border-[var(--destructive)]/50 px-2.5 py-1 text-xs text-[var(--destructive)] hover:bg-[color-mix(in_oklch,var(--destructive)_18%,transparent)] transition-colors">Retry</button>
+      <button type="button" onclick={() => loadData()} class="rounded border border-[var(--destructive)]/50 px-2.5 py-1 text-xs text-[var(--destructive)] hover:bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)] transition-colors">Retry</button>
     </div>
   {/if}
 
@@ -221,8 +221,8 @@ async function handleDelete() {
           <div class="space-y-3">
             <div class="flex items-center justify-between">
               <h3 class="text-lg font-bold text-[var(--foreground)]">{channel.name}</h3>
-              <span class="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold {channel.configured ? 'bg-emerald-500/10 text-emerald-400' : 'bg-gray-500/10 text-gray-400'}">
-                <span class="h-1.5 w-1.5 rounded-full {channel.configured ? 'bg-emerald-400' : 'bg-gray-400'}"></span>
+              <span class="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold {channel.configured ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground'}">
+                <span class="h-1.5 w-1.5 rounded-full {channel.configured ? 'bg-success' : 'bg-muted-foreground'}"></span>
                 {channel.configured ? 'Configured' : 'Not Configured'}
               </span>
             </div>
@@ -348,7 +348,7 @@ async function handleDelete() {
             <button type="button"
               onclick={handleSave}
               disabled={saving || testing || loadingConfig}
-              class="rounded-lg bg-[var(--primary)] px-5 py-2 text-xs font-semibold text-white hover:bg-[var(--primary-hover)] transition-colors disabled:opacity-40"
+              class="rounded-lg bg-[var(--primary)] px-5 py-2 text-xs font-semibold text-[var(--primary-foreground)] hover:bg-[var(--primary-hover)] transition-colors disabled:opacity-40"
             >
               {saving ? "Saving..." : "Save Config"}
             </button>

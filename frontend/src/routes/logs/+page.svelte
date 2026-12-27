@@ -1,5 +1,4 @@
 <script lang="ts">
-import { resolve } from "$app/paths";
 import {
   createSavedSearch,
   deleteSavedSearch,
@@ -19,6 +18,7 @@ import LiveIndicator from "#lib/components/LiveIndicator.svelte";
 import { apiKey } from "#lib/stores.svelte.js";
 import { debounce, highlightJson, isJson, isStackTrace, stripAnsi } from "#lib/utils.js";
 import { wsManager } from "#lib/ws.js";
+import { resolve } from "$app/paths";
 
 const MAX_LIVE_LOGS = 1000;
 const PAGE_SIZE = 100;
@@ -286,7 +286,7 @@ function levelColor(level: string) {
 }
 
 function levelBg(level: string) {
-  if (level === "error") return "bg-[color-mix(in_oklch,var(--destructive)_18%,transparent)]";
+  if (level === "error") return "bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)]";
   if (level === "warn") return "bg-[color-mix(in_oklch,var(--warning)_18%,transparent)]";
   return "";
 }
@@ -451,10 +451,10 @@ function formatBucketLabel(time: string): string {
 
 <div class="flex h-full flex-col space-y-4">
   {#if error}
-    <div class="flex items-center gap-3 rounded-lg border border-[var(--destructive)]/50 bg-[color-mix(in_oklch,var(--destructive)_18%,transparent)] px-4 py-3 text-sm text-[var(--destructive)]">
+    <div class="flex items-center gap-3 rounded-lg border border-[var(--destructive)]/50 bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)] px-4 py-3 text-sm text-[var(--destructive)]">
       <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
       <span class="flex-1">{error}</span>
-      <button type="button" onclick={() => load()} class="rounded border border-[var(--destructive)]/50 px-2.5 py-1 text-xs text-[var(--destructive)] hover:bg-[color-mix(in_oklch,var(--destructive)_18%,transparent)] transition-colors">Retry</button>
+      <button type="button" onclick={() => load()} class="rounded border border-[var(--destructive)]/50 px-2.5 py-1 text-xs text-[var(--destructive)] hover:bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)] transition-colors">Retry</button>
     </div>
   {/if}
 
@@ -516,7 +516,7 @@ function formatBucketLabel(time: string): string {
     </div>
   {/if}
 
-  <div class="flex items-center justify-between">
+  <div class="flex flex-wrap items-center justify-between gap-3">
     <div class="flex items-center gap-3">
       <h1 class="text-2xl font-bold">Logs</h1>
       <LiveIndicator {connected} />
@@ -524,7 +524,7 @@ function formatBucketLabel(time: string): string {
         <span class="rounded-full bg-[var(--accent)] px-2 py-0.5 text-xs text-[var(--muted-foreground)]">Auto-refresh</span>
       {/if}
     </div>
-    <div class="flex items-center gap-2">
+    <div class="flex flex-wrap items-center gap-2">
       {#if paused && newCount > 0}
         <button type="button"
           onclick={resume}
@@ -630,7 +630,7 @@ function formatBucketLabel(time: string): string {
         class="rounded-md border px-2.5 py-1.5 text-xs font-mono transition-colors"
         class:border-[var(--primary)]={regexMode}
         class:bg-[var(--primary)]={regexMode}
-        class:text-white={regexMode}
+        class:text-[var(--primary-foreground)]={regexMode}
         class:border-[var(--border)]={!regexMode}
         class:text-[var(--muted-foreground)]={!regexMode}
         title="Toggle regex mode"
@@ -668,7 +668,7 @@ function formatBucketLabel(time: string): string {
       <button type="button"
         onclick={saveCurrentSearch}
         disabled={!saveName.trim() || !searchQuery.trim()}
-        class="rounded-md bg-[var(--primary)] px-3 py-1.5 text-sm text-white transition-colors hover:opacity-90 disabled:opacity-50"
+        class="rounded-md bg-[var(--primary)] px-3 py-1.5 text-sm text-[var(--primary-foreground)] transition-colors hover:opacity-90 disabled:opacity-50"
       >
         Save Search
       </button>

@@ -148,7 +148,7 @@ function getStatusTransitions(status: string): string[] {
     {#if currentProject.current}
       <button type="button"
         onclick={() => { newIncidentModalOpen = true; }}
-        class="inline-flex items-center gap-2 rounded-lg bg-[var(--primary)] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[var(--primary-hover)] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+        class="inline-flex items-center gap-2 rounded-lg bg-[var(--primary)] px-4 py-2.5 text-sm font-semibold text-[var(--primary-foreground)] shadow-sm hover:bg-[var(--primary-hover)] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
       >
         <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
@@ -172,12 +172,12 @@ function getStatusTransitions(status: string): string[] {
       <p class="text-sm font-medium text-[var(--muted-foreground)]">Loading incidents...</p>
     </div>
   {:else if error}
-    <div class="rounded-xl border border-red-900/30 bg-red-950/20 p-8 text-center">
-      <svg class="mx-auto h-12 w-12 text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+    <div class="rounded-xl border border-destructive/20 bg-destructive/10 p-8 text-center">
+      <svg class="mx-auto h-12 w-12 text-destructive" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
         <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4.5c-.77-.833-2.694-.833-3.464 0L3.34 16.5c-.77.833.192 2.5 1.732 2.5z" />
       </svg>
       <h3 class="mt-4 text-lg font-bold text-[var(--foreground)]">Failed to load incidents</h3>
-      <p class="mt-2 text-sm text-red-300">{error}</p>
+      <p class="mt-2 text-sm text-destructive">{error}</p>
       <button type="button" onclick={() => loadIncidents()} class="mt-6 inline-flex items-center rounded-lg bg-[var(--card)] border border-[var(--border)] px-4 py-2 text-sm font-semibold text-[var(--muted-foreground)] shadow-sm hover:bg-[var(--accent)] transition-colors">
         Retry
       </button>
@@ -226,9 +226,9 @@ function getStatusTransitions(status: string): string[] {
               </td>
               <td class="px-6 py-4 class:hidden sm:table-cell whitespace-nowrap">
                 <span class="inline-flex items-center rounded-md px-2 py-1 text-xs font-medium ring-1 ring-inset
-                  {incident.severity === 'critical' ? 'bg-red-500/10 text-red-400 ring-red-500/20' : ''}
-                  {incident.severity === 'major' ? 'bg-amber-500/10 text-amber-400 ring-amber-500/20' : ''}
-                  {incident.severity === 'minor' ? 'bg-blue-500/10 text-blue-400 ring-blue-500/20' : ''}"
+                  {incident.severity === 'critical' ? 'bg-destructive/10 text-destructive ring-destructive/20' : ''}
+                  {incident.severity === 'major' ? 'bg-warning/10 text-warning ring-warning/20' : ''}
+                  {incident.severity === 'minor' ? 'bg-info/10 text-info ring-info/20' : ''}"
                 >
                   {incident.severity}
                 </span>
@@ -236,7 +236,7 @@ function getStatusTransitions(status: string): string[] {
               <td class="px-6 py-4 whitespace-nowrap">
                 <div class="flex items-center gap-2">
                   <span class="inline-flex items-center rounded-md px-2.5 py-1 text-xs font-medium ring-1 ring-inset
-                    {incident.status === 'resolved' ? 'bg-emerald-500/10 text-emerald-400 ring-emerald-500/20' : 'bg-slate-500/10 text-slate-400 ring-slate-500/20'}"
+                    {incident.status === 'resolved' ? 'bg-success/10 text-success ring-success/20' : 'bg-muted text-muted-foreground ring-border'}"
                   >
                     {incident.status}
                   </span>
@@ -357,7 +357,7 @@ function getStatusTransitions(status: string): string[] {
         <button
           type="submit"
           disabled={submitLoading}
-          class="rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[var(--primary-hover)] disabled:opacity-50"
+          class="rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-medium text-[var(--primary-foreground)] transition-colors hover:bg-[var(--primary-hover)] disabled:opacity-50"
         >
           {#if submitLoading}
             Creating...

@@ -1,5 +1,4 @@
 <script lang="ts">
-import { goto } from "$app/navigation";
 import Pagination from "#lib/adapters/PaginationAdapter.svelte";
 import StatusBadge from "#lib/adapters/StatusBadgeAdapter.svelte";
 import {
@@ -11,6 +10,7 @@ import {
   type TeamMember,
 } from "#lib/api.js";
 import { debounce, timeAgo } from "#lib/utils.js";
+import { goto } from "$app/navigation";
 
 let issues = $state<Issue[]>([]);
 let teamMembers = $state<TeamMember[]>([]);
@@ -156,7 +156,7 @@ const levelTabs = ["all", "error", "warning", "info"] as const;
 
 <svelte:head><title>Issues | HiAi Observe</title></svelte:head>
 
-<div class="p-6 max-w-[1400px] mx-auto space-y-6">
+<div class="md:p-6 max-w-[1400px] mx-auto space-y-6">
   <!-- Header -->
   <div class="flex items-end justify-between">
     <div>
@@ -167,10 +167,10 @@ const levelTabs = ["all", "error", "warning", "info"] as const;
 
   <!-- Error banner -->
   {#if error}
-    <div class="flex items-center gap-3 rounded-lg border border-[var(--destructive)]/50 bg-[color-mix(in_oklch,var(--destructive)_18%,transparent)] px-4 py-3 text-sm text-[var(--destructive)]">
+    <div class="flex items-center gap-3 rounded-lg border border-[var(--destructive)]/50 bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)] px-4 py-3 text-sm text-[var(--destructive)]">
       <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
       <span class="flex-1">{error}</span>
-      <button type="button" onclick={() => load()} class="rounded border border-[var(--destructive)]/50 px-2.5 py-1 text-xs text-[var(--destructive)] hover:bg-[color-mix(in_oklch,var(--destructive)_18%,transparent)] transition-colors">Retry</button>
+      <button type="button" onclick={() => load()} class="rounded border border-[var(--destructive)]/50 px-2.5 py-1 text-xs text-[var(--destructive)] hover:bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)] transition-colors">Retry</button>
     </div>
   {/if}
 
@@ -185,7 +185,7 @@ const levelTabs = ["all", "error", "warning", "info"] as const;
             onclick={() => { statusFilter = tab; }}
             class="rounded-md px-3 py-1.5 text-sm font-medium capitalize transition-all duration-150"
             class:bg-[var(--primary)]={statusFilter === tab}
-            class:text-white={statusFilter === tab}
+            class:text-[var(--primary-foreground)]={statusFilter === tab}
             class:shadow-sm={statusFilter === tab}
             class:text-[var(--muted-foreground)]={statusFilter !== tab}
             class:hover:text-[var(--foreground)]={statusFilter !== tab}
@@ -220,7 +220,7 @@ const levelTabs = ["all", "error", "warning", "info"] as const;
               onclick={() => { environmentFilter = tab; }}
               class="rounded-md px-2.5 py-1 text-xs font-medium capitalize transition-all duration-150"
               class:bg-[var(--primary)]={environmentFilter === tab}
-              class:text-white={environmentFilter === tab}
+              class:text-[var(--primary-foreground)]={environmentFilter === tab}
               class:shadow-sm={environmentFilter === tab}
               class:text-[var(--muted-foreground)]={environmentFilter !== tab}
               class:hover:text-[var(--foreground)]={environmentFilter !== tab}
@@ -241,7 +241,7 @@ const levelTabs = ["all", "error", "warning", "info"] as const;
               onclick={() => { levelFilter = tab; }}
               class="rounded-md px-2.5 py-1 text-xs font-medium capitalize transition-all duration-150"
               class:bg-[var(--primary)]={levelFilter === tab}
-              class:text-white={levelFilter === tab}
+              class:text-[var(--primary-foreground)]={levelFilter === tab}
               class:shadow-sm={levelFilter === tab}
               class:text-[var(--muted-foreground)]={levelFilter !== tab}
               class:hover:text-[var(--foreground)]={levelFilter !== tab}
@@ -338,7 +338,7 @@ const levelTabs = ["all", "error", "warning", "info"] as const;
                   <div class="flex items-center gap-2">
                     <span class="text-xs text-[var(--muted-foreground)]">{issue.type}</span>
                     {#if issue.environment}
-                      <span class="rounded-full px-1.5 py-0.5 text-[10px] font-medium {issue.environment === 'production' ? 'bg-red-900/40 text-red-300' : issue.environment === 'staging' ? 'bg-amber-900/40 text-amber-300' : 'bg-blue-900/40 text-blue-300'}">{issue.environment}</span>
+                      <span class="rounded-full px-1.5 py-0.5 text-[10px] font-medium {issue.environment === 'production' ? 'bg-destructive/10 text-destructive' : issue.environment === 'staging' ? 'bg-warning/10 text-warning' : 'bg-info/10 text-info'}">{issue.environment}</span>
                     {/if}
                   </div>
                 </div>

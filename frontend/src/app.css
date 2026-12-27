@@ -1,41 +1,14 @@
 @import "tailwindcss";
 @import "@hiai-gg/hiai-ui/styles/tokens.css";
+@import "@hiai-gg/hiai-ui/styles/styles/hiai.css";
+@import "@hiai-gg/hiai-ui/styles/fonts.css";
 
-/* Reduced-motion preference (not covered by tokens.css — observe-specific UX) */
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
-}
+/* Colours: light uses the package canon (:root); dark adds .theme-observe on
+ * <html> for the neutral Observe palette. See src/lib/theme.ts. */
 
-/* Document base — uses canonical shadcn tokens (--background, --foreground)
- * defined in @hiai-gg/hiai-ui/styles/tokens.css under :root and .theme-observe. */
-body {
-  background-color: var(--background);
-  color: var(--foreground);
-  font-family: system-ui, -apple-system, sans-serif;
-}
-
-/* Scrollbar — uses canonical --accent (overlay) and --muted-foreground (hover). */
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background: var(--accent);
-  border-radius: 4px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: var(--muted-foreground);
+/* The palette's red is tuned for filled buttons (3.3-4.1:1 as text). Observe
+ * mostly prints it as text, so dark mode uses a lighter one with dark ink. */
+.theme-observe {
+  --destructive: oklch(0.7 0.17 25);
+  --destructive-foreground: oklch(0.18 0.03 25);
 }

@@ -94,7 +94,7 @@ async function handleSubmit(event: SubmitEvent) {
       <button
         type="submit"
         disabled={submitting}
-        class="inline-flex h-10 w-full items-center justify-center rounded-md bg-[var(--primary)] px-4 text-sm font-medium text-white disabled:opacity-60"
+        class="inline-flex h-10 w-full items-center justify-center rounded-md bg-[var(--primary)] px-4 text-sm font-medium text-[var(--primary-foreground)] disabled:opacity-60"
       >
         {submitting ? "Signing in…" : "Sign in"}
       </button>

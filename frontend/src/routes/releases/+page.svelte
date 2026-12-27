@@ -69,27 +69,27 @@ function getProjectName(id: string): string {
 }
 
 function healthColor(score: "green" | "yellow" | "red"): string {
-  if (score === "green") return "text-emerald-400";
-  if (score === "yellow") return "text-amber-400";
-  return "text-red-400";
+  if (score === "green") return "text-success";
+  if (score === "yellow") return "text-warning";
+  return "text-destructive";
 }
 
 function healthBg(score: "green" | "yellow" | "red"): string {
-  if (score === "green") return "bg-emerald-400";
-  if (score === "yellow") return "bg-amber-400";
-  return "bg-red-400";
+  if (score === "green") return "bg-success";
+  if (score === "yellow") return "bg-warning";
+  return "bg-destructive";
 }
 
 function envBadgeColor(env: string): string {
-  if (env === "production") return "bg-red-900/40 text-red-300";
-  if (env === "staging") return "bg-amber-900/40 text-amber-300";
-  return "bg-blue-900/40 text-blue-300";
+  if (env === "production") return "bg-destructive/10 text-destructive";
+  if (env === "staging") return "bg-warning/10 text-warning";
+  return "bg-info/10 text-info";
 }
 
 function healthBadgeColor(score: "green" | "yellow" | "red"): string {
-  if (score === "green") return "bg-emerald-900/40 text-emerald-300 border border-emerald-500/20";
-  if (score === "yellow") return "bg-amber-900/40 text-amber-300 border border-amber-500/20";
-  return "bg-red-900/40 text-red-300 border border-red-500/20";
+  if (score === "green") return "bg-success/10 text-success border border-success/20";
+  if (score === "yellow") return "bg-warning/10 text-warning border border-warning/20";
+  return "bg-destructive/10 text-destructive border border-destructive/20";
 }
 
 async function handleCreate() {
@@ -131,7 +131,7 @@ function toggleExpand(id: string) {
 
 <svelte:head><title>Releases | HiAi Observe</title></svelte:head>
 
-<div class="p-6 max-w-[1400px] mx-auto space-y-6">
+<div class="md:p-6 max-w-[1400px] mx-auto space-y-6">
   <!-- Header -->
   <div class="flex items-end justify-between">
     <div>
@@ -140,7 +140,7 @@ function toggleExpand(id: string) {
     </div>
     <button type="button"
       onclick={() => { showCreateForm = !showCreateForm; }}
-      class="inline-flex items-center gap-2 rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-medium text-white hover:bg-[var(--primary-hover)] transition-colors"
+      class="inline-flex items-center gap-2 rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-medium text-[var(--primary-foreground)] hover:bg-[var(--primary-hover)] transition-colors"
     >
       <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M12 4v16m8-8H4"/></svg>
       Create Release
@@ -149,10 +149,10 @@ function toggleExpand(id: string) {
 
   <!-- Error banner -->
   {#if error}
-    <div class="flex items-center gap-3 rounded-lg border border-[var(--destructive)]/50 bg-[color-mix(in_oklch,var(--destructive)_18%,transparent)] px-4 py-3 text-sm text-[var(--destructive)]">
+    <div class="flex items-center gap-3 rounded-lg border border-[var(--destructive)]/50 bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)] px-4 py-3 text-sm text-[var(--destructive)]">
       <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
       <span class="flex-1">{error}</span>
-      <button type="button" onclick={() => load()} class="rounded border border-[var(--destructive)]/50 px-2.5 py-1 text-xs text-[var(--destructive)] hover:bg-[color-mix(in_oklch,var(--destructive)_18%,transparent)] transition-colors">Retry</button>
+      <button type="button" onclick={() => load()} class="rounded border border-[var(--destructive)]/50 px-2.5 py-1 text-xs text-[var(--destructive)] hover:bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)] transition-colors">Retry</button>
     </div>
   {/if}
 
@@ -189,7 +189,7 @@ function toggleExpand(id: string) {
         <button type="button"
           onclick={handleCreate}
           disabled={!newVersion.trim() || !newProjectId || creating}
-          class="rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-medium text-white hover:bg-[var(--primary-hover)] disabled:opacity-40 transition-colors"
+          class="rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-medium text-[var(--primary-foreground)] hover:bg-[var(--primary-hover)] disabled:opacity-40 transition-colors"
         >
           {creating ? "Creating..." : "Create"}
         </button>
@@ -224,7 +224,7 @@ function toggleExpand(id: string) {
           <!-- Release row -->
           <button type="button"
             onclick={() => toggleExpand(release.id)}
-            class="flex w-full items-center gap-4 px-4 py-3.5 text-left transition-colors hover:bg-[var(--primary)]/5"
+            class="flex w-full flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3.5 text-left sm:flex-nowrap transition-colors hover:bg-[var(--primary)]/5"
           >
             <!-- Health indicator -->
             <div class="flex items-center gap-2">
@@ -236,8 +236,8 @@ function toggleExpand(id: string) {
             </div>
 
             <!-- Version -->
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2">
+            <div class="min-w-0 flex-1 basis-48">
+              <div class="flex flex-wrap items-center gap-2">
                 <span class="font-medium text-[var(--foreground)]">{release.version}</span>
                 <span class="rounded-full px-2 py-0.5 text-xs font-medium {envBadgeColor(release.environment)}">
                   {release.environment}
@@ -252,9 +252,9 @@ function toggleExpand(id: string) {
             </div>
 
             <!-- Stats -->
-            <div class="flex items-center gap-6 text-sm">
+            <div class="ml-auto flex items-center gap-6 text-sm">
               {#if health}
-                <div class="text-right">
+                <div class="hidden text-right sm:block">
                   <p class="font-medium {healthColor(health.healthScore)}">{health.healthScore}</p>
                   <p class="text-[10px] text-[var(--muted-foreground)]">health</p>
                 </div>

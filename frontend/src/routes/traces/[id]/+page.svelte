@@ -1,8 +1,8 @@
 <script lang="ts">
-import { page } from "$app/state";
 import StatusBadge from "#lib/adapters/StatusBadgeAdapter.svelte";
 import { getTrace, type TraceDetail, type TraceSpan } from "#lib/api.js";
 import { formatDuration } from "#lib/utils.js";
+import { page } from "$app/state";
 
 let trace = $state<TraceDetail | null>(null);
 let loading = $state(true);
@@ -117,7 +117,7 @@ const tokensByModel = $derived.by(() => {
 
 <svelte:head><title>{trace?.workflow ?? trace?.name ?? 'Trace'} | HiAi Observe</title></svelte:head>
 
-<div class="p-6 max-w-[1400px] mx-auto space-y-6">
+<div class="md:p-6 max-w-[1400px] mx-auto space-y-6">
   <!-- Back link -->
   <a href="/traces" class="inline-flex items-center gap-1.5 text-sm text-[var(--primary)] hover:underline transition-colors">
     <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M19 12H5m7-7l-7 7 7 7"/></svg>
@@ -126,10 +126,10 @@ const tokensByModel = $derived.by(() => {
 
   <!-- Error banner -->
   {#if error}
-    <div class="flex items-center gap-3 rounded-lg border border-[var(--destructive)]/50 bg-[color-mix(in_oklch,var(--destructive)_18%,transparent)] px-4 py-3 text-sm text-[var(--destructive)]">
+    <div class="flex items-center gap-3 rounded-lg border border-[var(--destructive)]/50 bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)] px-4 py-3 text-sm text-[var(--destructive)]">
       <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
       <span class="flex-1">{error}</span>
-      <button type="button" onclick={() => load()} class="rounded border border-[var(--destructive)]/50 px-2.5 py-1 text-xs text-[var(--destructive)] hover:bg-[color-mix(in_oklch,var(--destructive)_18%,transparent)] transition-colors">Retry</button>
+      <button type="button" onclick={() => load()} class="rounded border border-[var(--destructive)]/50 px-2.5 py-1 text-xs text-[var(--destructive)] hover:bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)] transition-colors">Retry</button>
     </div>
   {/if}
 

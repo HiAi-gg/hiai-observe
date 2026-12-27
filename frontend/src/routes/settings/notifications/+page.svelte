@@ -283,7 +283,7 @@ function isChannelConfigured(type: string): boolean {
     <button type="button"
       onclick={handleSaveConfig}
       disabled={saving}
-      class="rounded-md bg-[var(--primary)] px-4 py-2 text-sm font-medium text-white hover:bg-[var(--primary-hover)] disabled:opacity-50"
+      class="rounded-md bg-[var(--primary)] px-4 py-2 text-sm font-medium text-[var(--primary-foreground)] hover:bg-[var(--primary-hover)] disabled:opacity-50"
     >
       {saving ? "Saving..." : "Save Configuration"}
     </button>

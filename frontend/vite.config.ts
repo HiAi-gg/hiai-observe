@@ -1,5 +1,6 @@
 /// <reference types="vitest/config" />
 
+import { hiaiUi } from "@hiai-gg/hiai-ui/vite";
 import adapter from "@sveltejs/adapter-static";
 import { sveltekit } from "@sveltejs/kit/vite";
 import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
@@ -21,7 +22,9 @@ function hiaiDefinePlugin(): Plugin {
     enforce: "post",
     config(_config, { command, isPreview, mode }) {
       const localDevelopment = command === "serve" && !isPreview && mode === "development";
-      replacement = JSON.stringify(localDevelopment ? (process.env.HIAI_OBSERVE_API_KEY ?? "") : "");
+      replacement = JSON.stringify(
+        localDevelopment ? (process.env.HIAI_OBSERVE_API_KEY ?? "") : "",
+      );
       return { define: { [placeholder]: replacement } };
     },
     transform(code) {
@@ -47,6 +50,7 @@ const BASE = (process.env.PUBLIC_BASE_PATH ?? LAN_UI_BASE).replace(/\/$/, "");
 
 export default defineConfig({
   plugins: [
+    hiaiUi(),
     tailwindcss(),
     sveltekit({
       preprocess: vitePreprocess(),
@@ -80,22 +84,6 @@ export default defineConfig({
       "/api": "http://127.0.0.1:8001",
       "/ws": { target: "ws://127.0.0.1:8001", ws: true },
     },
-  },
-  // Vite tries to pre-bundle deps via esbuild, but esbuild has no
-  // `.svelte` loader — the svelte plugin handles `.svelte` files in the
-  // main pipeline, not in the optimizeDeps step. Pre-bundling these
-  // packages produces `No loader is configured for ".svelte" files`
-  // errors. Excluding them routes them through the normal Svelte plugin
-  // pipeline where they compile correctly.
-  optimizeDeps: {
-    exclude: [
-      "lucide-svelte",
-      "svelte-tiptap",
-      "@hiai-gg/hiai-ui",
-      // bits-ui ships .svelte files; esbuild has no .svelte loader, so it
-      // must be processed by the Svelte plugin in the main pipeline.
-      "bits-ui",
-    ],
   },
   test: {
     include: ["src/**/*.test.ts"],

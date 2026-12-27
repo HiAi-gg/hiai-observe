@@ -1,9 +1,9 @@
 <script lang="ts">
-import { page } from "$app/state";
 import { getContainerDetail } from "#lib/api.js";
 import TimeSeriesChart from "#lib/components/TimeSeriesChart.svelte";
 import { apiKey } from "#lib/stores.svelte.js";
 import { formatBytes } from "#lib/utils.js";
+import { page } from "$app/state";
 
 let container = $state<{ name: string; image: string; status: string } | null>(null);
 let cpuData = $state<Array<{ time: Date; value: number }>>([]);
@@ -97,9 +97,9 @@ $effect(() => {
       <div class="h-40 animate-pulse rounded bg-[var(--accent)]"></div>
     </div>
   {:else if error}
-    <div class="flex items-center gap-3 rounded-lg border border-[var(--destructive)]/50 bg-[color-mix(in_oklch,var(--destructive)_18%,transparent)] px-4 py-3 text-sm text-[var(--destructive)]">
+    <div class="flex items-center gap-3 rounded-lg border border-[var(--destructive)]/50 bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)] px-4 py-3 text-sm text-[var(--destructive)]">
       <span class="flex-1">{error}</span>
-      <button type="button" onclick={() => load()} class="rounded border border-[var(--destructive)]/50 px-2.5 py-1 text-xs text-[var(--destructive)] hover:bg-[color-mix(in_oklch,var(--destructive)_18%,transparent)]">Retry</button>
+      <button type="button" onclick={() => load()} class="rounded border border-[var(--destructive)]/50 px-2.5 py-1 text-xs text-[var(--destructive)] hover:bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)]">Retry</button>
     </div>
   {:else if container}
     <!-- Container header -->

@@ -11,7 +11,7 @@ function goHome() {
 </script>
 
 <div class="flex min-h-[60vh] flex-col items-center justify-center gap-6 px-4 text-center">
-  <div class="rounded-full border border-[var(--destructive)]/30 bg-[color-mix(in_oklch,var(--destructive)_18%,transparent)] p-4">
+  <div class="rounded-full border border-[var(--destructive)]/30 bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)] p-4">
     <svg class="h-10 w-10 text-[var(--destructive)]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
       <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
     </svg>
@@ -32,7 +32,7 @@ function goHome() {
   <div class="flex gap-3">
     <button type="button"
       onclick={retry}
-      class="rounded-md bg-[var(--primary)] px-4 py-2 text-sm font-medium text-white hover:bg-[var(--primary-hover)] transition-colors"
+      class="rounded-md bg-[var(--primary)] px-4 py-2 text-sm font-medium text-[var(--primary-foreground)] hover:bg-[var(--primary-hover)] transition-colors"
     >
       Retry
     </button>

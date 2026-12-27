@@ -144,10 +144,10 @@ function timeAgo(date: Date): string {
       {/each}
     </div>
   {:else if error}
-    <div class="flex items-center gap-3 rounded-lg border border-[var(--destructive)] bg-[color-mix(in_oklch,var(--destructive)_18%,transparent)] px-4 py-3 text-sm text-[var(--destructive)]">
+    <div class="flex items-center gap-3 rounded-lg border border-[var(--destructive)] bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)] px-4 py-3 text-sm text-[var(--destructive)]">
       <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
       <span class="flex-1">Error loading dashboard: {error}</span>
-      <button type="button" onclick={() => load()} class="rounded border border-[var(--destructive)] px-2.5 py-1 text-xs hover:bg-[color-mix(in_oklch,var(--destructive)_18%,transparent)] transition-colors">Retry</button>
+      <button type="button" onclick={() => load()} class="rounded border border-[var(--destructive)] px-2.5 py-1 text-xs hover:bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)] transition-colors">Retry</button>
     </div>
   {:else if data}
     <!-- Metric cards -->
@@ -224,7 +224,7 @@ function timeAgo(date: Date): string {
                     </p>
                   </div>
                   <span class="ml-3 shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium"
-                    style="background: {issue.status === 'unresolved' ? 'color-mix(in oklch, var(--destructive) 18%, transparent)' : issue.status === 'resolved' ? 'color-mix(in oklch, var(--success) 18%, transparent)' : 'var(--accent)'}; color: {issue.status === 'unresolved' ? 'var(--destructive)' : issue.status === 'resolved' ? 'var(--success)' : 'var(--muted-foreground)'}">
+                    style="background: {issue.status === 'unresolved' ? 'color-mix(in oklch, var(--destructive) 12%, transparent)' : issue.status === 'resolved' ? 'color-mix(in oklch, var(--success) 12%, transparent)' : 'var(--accent)'}; color: {issue.status === 'unresolved' ? 'var(--destructive)' : issue.status === 'resolved' ? 'var(--success)' : 'var(--muted-foreground)'}">
                     {issue.status}
                   </span>
                 </a>
@@ -262,7 +262,7 @@ function timeAgo(date: Date): string {
 
 <style>
   @keyframes flash-border {
-    0% { border-color: var(--destructive); box-shadow: 0 0 0 3px color-mix(in oklch, var(--destructive) 18%, transparent); }
+    0% { border-color: var(--destructive); box-shadow: 0 0 0 3px color-mix(in oklch, var(--destructive) 12%, transparent); }
     100% { border-color: var(--border); box-shadow: none; }
   }
 

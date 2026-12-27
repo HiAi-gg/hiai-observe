@@ -1,13 +1,6 @@
 <script lang="ts">
-// PaginationAdapter — local pagination control, no @hiai-gg/hiai-ui equivalent yet.
-//
-// @hiai-gg/hiai-ui has `DataTable` with internal pagination, but it owns its own data
-// and table rendering. Pages in this project compose a custom table with a
-// standalone pagination control, so the canonical DataTable is not a drop-in.
-//
-// When a standalone `Pagination` primitive lands in @hiai-gg/hiai-ui, this adapter
-// should be rewritten to wrap it (mirroring the StatusBadge / ConfirmModal
-// adapter pattern).
+// PaginationAdapter — hiai-ui 1.9.0 has no standalone pagination control
+// (DataTable owns its data and rows), so this one stays local.
 //
 // Local API (used by frontend):
 //   page: number              (current 1-based page)
@@ -43,11 +36,11 @@ const visiblePages = $derived.by(() => {
 </script>
 
 {#if total > perPage}
-  <div class="flex items-center justify-between pt-2">
+  <div class="flex flex-wrap items-center justify-between gap-3 pt-2">
     <span class="text-sm text-[var(--muted-foreground)]">
       Showing {startItem}&#8211;{endItem} of {total}
     </span>
-    <div class="flex items-center gap-1">
+    <div class="flex flex-wrap items-center gap-1">
       <button type="button"
         onclick={() => onPageChange(page - 1)}
         disabled={page <= 1}
@@ -58,7 +51,7 @@ const visiblePages = $derived.by(() => {
           onclick={() => onPageChange(pg)}
           class="h-8 w-8 rounded-md text-sm font-medium transition-all"
           class:bg-[var(--primary)]={page === pg}
-          class:text-white={page === pg}
+          class:text-[var(--primary-foreground)]={page === pg}
           class:text-[var(--muted-foreground)]={page !== pg}
           class:hover:bg-[var(--accent)]={page !== pg}
         >{pg}</button>

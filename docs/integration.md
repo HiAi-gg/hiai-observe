@@ -239,7 +239,7 @@ Observe reads the containers and resources of its own host through the Docker so
 
 ```bash
 HIAI_OBSERVE_URL=http://observe.example.com HIAI_OBSERVE_API_KEY=ho_your_key \
-  bunx -p @hiai-gg/hiai-observe hiai-observe-agent
+  bunx --bun -p @hiai-gg/hiai-observe hiai-observe-agent
 ```
 
 It reports CPU, memory, disk and load every 30 seconds. `HOST_ID` sets the name and `INTERVAL` the period in seconds. To send containers and GPUs too, post them yourself: see the [agent protocol](agent-protocol.md).

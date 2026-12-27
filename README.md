@@ -47,7 +47,7 @@ docker compose exec app bun dist/gen-key.js "My App"
 | Mastra | `HiaiObserveExporter` from `@hiai-gg/hiai-observe/mastra` |
 | Claude Code telemetry | Environment variables, see the [guide](docs/integration.md#claude-code-telemetry) |
 | Docker containers on the same host | Nothing to do: logs and metrics are collected |
-| Other servers | `bunx -p @hiai-gg/hiai-observe hiai-observe-agent` |
+| Other servers | `bunx --bun -p @hiai-gg/hiai-observe hiai-observe-agent` |
 
 **Sentry**
 

@@ -240,7 +240,7 @@ async function main(): Promise<void> {
 if (typeof Bun === "undefined") {
   console.error(
     "hiai-observe-agent requires the Bun runtime (it reads host metrics via Bun APIs).\n" +
-      "Install Bun (https://bun.sh), then: bunx -p @hiai-gg/hiai-observe hiai-observe-agent",
+      "Install Bun (https://bun.sh), then: bunx --bun -p @hiai-gg/hiai-observe hiai-observe-agent",
   );
   process.exit(1);
 }

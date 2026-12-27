@@ -108,7 +108,7 @@ Reports CPU, memory, disk and load of a host every 30 seconds. `HOST_ID` sets it
 
 ```bash
 HIAI_OBSERVE_URL=http://observe.example.com HIAI_OBSERVE_API_KEY=ho_your_key \
-  bunx -p @hiai-gg/hiai-observe hiai-observe-agent
+  bunx --bun -p @hiai-gg/hiai-observe hiai-observe-agent
 ```
 
 It needs the Bun runtime. Everything else in this package also runs on Node.

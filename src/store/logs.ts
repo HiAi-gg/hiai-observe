@@ -1,8 +1,31 @@
-import { and, desc, eq, gte, ilike, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, lte, or, type SQL, sql } from "drizzle-orm";
 import { redactLogEntry, redactLogMessage } from "../lib/log-redaction.js";
 import { db } from "./db.js";
 import type { NewLogEntry } from "./schema.js";
 import { logs } from "./schema.js";
+
+/** Levels arrive as `WARN`, `Warning`, `warn`, …; they are stored in one lower-case form. */
+export function normalizeLogLevel(level: string | null | undefined): string | null {
+  const value = level?.trim().toLowerCase();
+  if (!value) return null;
+  // OTLP severity ranges end in a digit: INFO2, ERROR3.
+  const base = value.replace(/^(trace|debug|info|warn|error|fatal)[1-4]$/, "$1");
+  if (base === "warning") return "warn";
+  if (base === "err") return "error";
+  if (base === "information" || base === "notice") return "info";
+  if (base === "critical" || base === "emergency" || base === "alert") return "fatal";
+  return base;
+}
+
+/** Rows written before 0.3.0 kept the sender's spelling. */
+export function levelCondition(level: string) {
+  const wanted = normalizeLogLevel(level) ?? level;
+  const spellings = wanted === "warn" ? ["warn", "warning"] : [wanted];
+  return inArray(
+    logs.level,
+    spellings.flatMap((s) => [s, s.toUpperCase(), s.charAt(0).toUpperCase() + s.slice(1)]),
+  );
+}
 
 interface SearchLogsParams {
   projectId?: string;
@@ -46,7 +69,7 @@ export async function insertLogs(
     stream: e.stream,
     message: e.message,
     timestamp: e.timestamp,
-    level: e.level ? redactLogMessage(e.level) : null,
+    level: e.level ? normalizeLogLevel(redactLogMessage(e.level)) : null,
     // Coerce undefined → null so the JSONB column always receives a value.
     // The schema column is `jsonb("raw")` (nullable), and a literal `null`
     // is semantically clearer than `undefined` slipping through the ORMs
@@ -62,12 +85,17 @@ export async function insertLogs(
   }
 }
 
+/** `container` may be an ID or a name. */
+export function containerCondition(container: string) {
+  return or(eq(logs.containerId, container), eq(logs.containerName, container));
+}
+
 function logScopeConditions(params: {
   projectId?: string;
   includeHostLogs?: boolean;
   traceId?: string;
-}) {
-  const conditions = [];
+}): Array<SQL | undefined> {
+  const conditions: Array<SQL | undefined> = [];
   if (params.projectId) {
     conditions.push(eq(logs.projectId, params.projectId));
   } else if (!params.includeHostLogs) {
@@ -78,12 +106,16 @@ function logScopeConditions(params: {
   return conditions;
 }
 
+function toLogRow(row: typeof logs.$inferSelect) {
+  return { ...redactLogEntry(row), level: normalizeLogLevel(row.level) };
+}
+
 export async function searchLogs(params: SearchLogsParams) {
   const { container, level, search, from, to, limit = 100, offset = 0 } = params;
 
   const conditions = logScopeConditions(params);
-  if (container) conditions.push(eq(logs.containerId, container));
-  if (level) conditions.push(eq(logs.level, level));
+  if (container) conditions.push(containerCondition(container));
+  if (level) conditions.push(levelCondition(level));
   if (search) conditions.push(ilike(logs.message, `%${search.replace(/[%_]/g, "\\$&")}%`));
   if (from) conditions.push(gte(logs.timestamp, from));
   if (to) conditions.push(lte(logs.timestamp, to));
@@ -92,10 +124,10 @@ export async function searchLogs(params: SearchLogsParams) {
 
   const [rows, countResult] = await Promise.all([
     db.select().from(logs).where(where).orderBy(desc(logs.timestamp)).limit(limit).offset(offset),
-    db.select({ count: sql<number>`count(*)` }).from(logs).where(where),
+    db.select({ count: sql<number>`count(*)::int` }).from(logs).where(where),
   ]);
 
-  return { logs: rows.map(redactLogEntry), total: countResult[0]?.count ?? 0, limit, offset };
+  return { logs: rows.map(toLogRow), total: countResult[0]?.count ?? 0, limit, offset };
 }
 
 export async function getLogContainers(params?: { projectId?: string; includeHostLogs?: boolean }) {
@@ -105,7 +137,7 @@ export async function getLogContainers(params?: { projectId?: string; includeHos
     .select({
       containerId: logs.containerId,
       containerName: logs.containerName,
-      count: sql<number>`count(*)`,
+      count: sql<number>`count(*)::int`,
       latest: sql<Date>`max(${logs.timestamp})`,
     })
     .from(logs)
@@ -158,8 +190,8 @@ export async function searchLogsRegex(params: SearchLogsRegexParams) {
   const conditions = logScopeConditions(params);
   // Use PostgreSQL ~ operator for regex matching
   conditions.push(sql`${logs.message} ~ ${pattern}`);
-  if (container) conditions.push(eq(logs.containerId, container));
-  if (level) conditions.push(eq(logs.level, level));
+  if (container) conditions.push(containerCondition(container));
+  if (level) conditions.push(levelCondition(level));
   if (from) conditions.push(gte(logs.timestamp, from));
   if (to) conditions.push(lte(logs.timestamp, to));
 
@@ -167,10 +199,10 @@ export async function searchLogsRegex(params: SearchLogsRegexParams) {
 
   const [rows, countResult] = await Promise.all([
     db.select().from(logs).where(where).orderBy(desc(logs.timestamp)).limit(limit).offset(offset),
-    db.select({ count: sql<number>`count(*)` }).from(logs).where(where),
+    db.select({ count: sql<number>`count(*)::int` }).from(logs).where(where),
   ]);
 
-  return { logs: rows.map(redactLogEntry), total: countResult[0]?.count ?? 0, limit, offset };
+  return { logs: rows.map(toLogRow), total: countResult[0]?.count ?? 0, limit, offset };
 }
 
 interface SearchLogsFuzzyParams {
@@ -193,8 +225,8 @@ export async function searchLogsFuzzy(params: SearchLogsFuzzyParams) {
   const conditions = logScopeConditions(params);
   // Use pg_trgm similarity() for fuzzy matching — requires CREATE EXTENSION IF NOT EXISTS pg_trgm
   conditions.push(sql`similarity(${logs.message}, ${term}) > ${threshold}`);
-  if (container) conditions.push(eq(logs.containerId, container));
-  if (level) conditions.push(eq(logs.level, level));
+  if (container) conditions.push(containerCondition(container));
+  if (level) conditions.push(levelCondition(level));
   if (from) conditions.push(gte(logs.timestamp, from));
   if (to) conditions.push(lte(logs.timestamp, to));
 
@@ -208,13 +240,15 @@ export async function searchLogsFuzzy(params: SearchLogsFuzzyParams) {
       .orderBy(sql`similarity(${logs.message}, ${term}) desc`)
       .limit(limit)
       .offset(offset),
-    db.select({ count: sql<number>`count(*)` }).from(logs).where(where),
+    db.select({ count: sql<number>`count(*)::int` }).from(logs).where(where),
   ]);
 
-  return { logs: rows.map(redactLogEntry), total: countResult[0]?.count ?? 0, limit, offset };
+  return { logs: rows.map(toLogRow), total: countResult[0]?.count ?? 0, limit, offset };
 }
 
 interface LogVolumeParams {
+  projectId?: string;
+  includeHostLogs?: boolean;
   interval?: string;
   containerId?: string;
   from?: Date;
@@ -236,12 +270,12 @@ export async function getLogVolume(params: LogVolumeParams) {
   };
   const unit = truncUnit[interval] ?? "hour";
 
-  const conditions = [];
+  const conditions = logScopeConditions(params);
   const effectiveFrom = from ?? new Date(Date.now() - 24 * 60 * 60 * 1000);
   const effectiveTo = to ?? new Date();
   conditions.push(gte(logs.timestamp, effectiveFrom));
   conditions.push(lte(logs.timestamp, effectiveTo));
-  if (containerId) conditions.push(eq(logs.containerId, containerId));
+  if (containerId) conditions.push(containerCondition(containerId));
 
   const where = and(...conditions);
 
@@ -250,8 +284,8 @@ export async function getLogVolume(params: LogVolumeParams) {
 
   const rows = await db
     .select({
-      bucket: sql<string>`${truncExpr}::text`,
-      count: sql<number>`count(*)`,
+      bucket: sql<string>`to_char(${truncExpr}, 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`,
+      count: sql<number>`count(*)::int`,
     })
     .from(logs)
     .where(where)

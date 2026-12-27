@@ -16,8 +16,10 @@ COPY package.json bun.lock* ./
 COPY packages/ ./packages/
 RUN HUSKY=0 bun install --frozen-lockfile
 COPY src/ src/
+COPY scripts/generate-api-key.ts scripts/
 COPY tsconfig.json ./
-RUN bun build src/index.ts --outdir dist --target bun
+RUN bun build src/index.ts --outdir dist --target bun \
+  && bun build scripts/generate-api-key.ts --outfile dist/gen-key.js --target bun
 
 # ── Stage 3: Production deps only ─────────────────────────────────────
 FROM ${BUN_IMAGE} AS deps-production
@@ -39,17 +41,18 @@ COPY --from=deps-production /app/node_modules ./node_modules
 COPY --from=backend-build /app/dist ./dist
 COPY --from=backend-build /app/package.json ./
 
-# Copy built frontend (served by Caddy or reverse proxy)
+# Copy built frontend (served by the app itself)
 COPY --from=frontend-build /app/build ./frontend/build
 
 # Copy migrations
 COPY drizzle/ ./drizzle/
 
-# Copy scripts
-COPY scripts/ ./scripts/
+# Migrations run on start; docker-reader is the optional restricted log reader.
+COPY scripts/migrate.ts scripts/docker-reader.ts ./scripts/
 
 COPY docker/entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
+RUN chmod 755 /entrypoint.sh && chmod -R a+rX /app/drizzle /app/scripts
+RUN mkdir sourcemaps && chown bun:bun sourcemaps
 
 ENV NODE_ENV=production
 ENV PORT=8001

@@ -1,6 +1,6 @@
 {
   "name": "hiai-observe-frontend",
-  "version": "0.2.5",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "imports": {
@@ -16,22 +16,23 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@hiai-gg/hiai-sdk": "https://github.com/HiAi-gg/hiai-sdk/releases/download/v1.8.1/hiai-gg-hiai-sdk-1.8.1.tgz",
     "@hiai-gg/hiai-ui": "1.9.0"
   },
   "devDependencies": {
-    "@sveltejs/adapter-static": "4.0.1",
-    "@sveltejs/kit": "3.5.3",
-    "@sveltejs/vite-plugin-svelte": "7.3.3",
+    "@sveltejs/adapter-static": "4.0.2",
+    "@sveltejs/kit": "3.7.0",
+    "@sveltejs/vite-plugin-svelte": "7.4.0",
     "@tailwindcss/vite": "4.3.5",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/svelte": "5.4.2",
     "@types/node": "^24.0.0",
-    "jsdom": "31.0.1",
+    "jsdom": "31.3.0",
     "svelte": "5.63.0",
-    "svelte-check": "4.7.9",
+    "svelte-check": "4.8.2",
     "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
-    "vite": "8.4.5",
+    "vite": "8.4.6",
     "vitest": "5.1.2"
   }
 }

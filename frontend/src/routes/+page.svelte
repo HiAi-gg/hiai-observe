@@ -1,14 +1,12 @@
 <script lang="ts">
 import { type DashboardData, getDashboard } from "#lib/api.js";
 import LiveIndicator from "#lib/components/LiveIndicator.svelte";
-import { wsManager } from "#lib/ws.js";
 
 let data = $state<DashboardData | null>(null);
 let error = $state<string | null>(null);
 let loading = $state(true);
 let lastUpdated = $state<Date | null>(null);
-let connected = $state(false);
-let flashError = $state(false);
+const connected = $derived(data !== null && error === null);
 
 const maxErrorCount = $derived(
   data?.errorBuckets ? Math.max(...data.errorBuckets.map((b) => b.count), 1) : 1,
@@ -30,33 +28,10 @@ async function load() {
   }
 }
 
-function onWsMessage(msgData: unknown) {
-  const msg = msgData as { type?: string };
-  if (msg?.type === "new_error" || msg?.type === "event") {
-    flashError = true;
-    setTimeout(() => {
-      flashError = false;
-    }, 600);
-    load();
-  }
-}
-
 $effect(() => {
   load();
   const interval = setInterval(load, 15_000);
-
-  wsManager.connect("/ws/logs");
-  const unsub = wsManager.subscribe("*", onWsMessage);
-  const connInterval = setInterval(() => {
-    connected = wsManager.connected;
-  }, 1000);
-
-  return () => {
-    clearInterval(interval);
-    unsub();
-    wsManager.disconnect("/ws/logs");
-    clearInterval(connInterval);
-  };
+  return () => clearInterval(interval);
 });
 
 function timeAgo(date: Date): string {
@@ -153,8 +128,7 @@ function timeAgo(date: Date): string {
     <!-- Metric cards -->
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
       <!-- Errors 24h -->
-      <a href="/issues" class="group rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 shadow-sm transition-all hover:shadow-md hover:border-[var(--destructive)]"
-         class:flash-error={flashError}>
+      <a href="/issues" class="group rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 shadow-sm transition-all hover:shadow-md hover:border-[var(--destructive)]">
         <div class="flex items-center justify-between">
           <span class="text-sm font-medium text-[var(--muted-foreground)]">Errors (24h)</span>
           <svg class="h-5 w-5 text-[var(--destructive)]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -261,22 +235,6 @@ function timeAgo(date: Date): string {
 </div>
 
 <style>
-  @keyframes flash-border {
-    0% { border-color: var(--destructive); box-shadow: 0 0 0 3px color-mix(in oklch, var(--destructive) 12%, transparent); }
-    100% { border-color: var(--border); box-shadow: none; }
-  }
-
-  .flash-error {
-    animation: flash-border 0.6s ease-out;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .flash-error {
-      animation: none;
-      border-color: var(--destructive);
-    }
-  }
-
   /* Sparkline CSS-only bars */
   .sparkline-row {
     display: flex;

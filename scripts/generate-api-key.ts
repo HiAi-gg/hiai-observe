@@ -3,11 +3,11 @@
  * Run: bun run scripts/generate-api-key.ts <project-name>
  */
 
-import { db } from "../src/store/db.js";
-import { projects } from "../src/store/schema.js";
-import { hashApiKey } from "../src/lib/auth.js";
 import { randomUUID } from "crypto";
 import { eq } from "drizzle-orm";
+import { hashApiKey } from "../src/lib/auth.js";
+import { db } from "../src/store/db.js";
+import { projects } from "../src/store/schema.js";
 
 const projectName = process.argv[2];
 
@@ -19,7 +19,10 @@ if (!projectName) {
 }
 
 async function generateKey() {
-  const slug = projectName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const slug = projectName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
   const apiKey = `ho_${randomUUID().replace(/-/g, "")}`;
   // Store only the bcrypt hash + prefix — auth verifies against apiKeyHash.
   const { hash, prefix } = await hashApiKey(apiKey);
@@ -40,7 +43,9 @@ async function generateKey() {
   } else {
     // Create new project
     const id = randomUUID();
-    await db.insert(projects).values({ id, name: projectName, slug, apiKeyHash: hash, keyPrefix: prefix });
+    await db
+      .insert(projects)
+      .values({ id, name: projectName, slug, apiKeyHash: hash, keyPrefix: prefix });
     console.log(`\nCreated new project with API key:`);
     console.log(`  Project:  ${projectName}`);
     console.log(`  ID:       ${id}`);
@@ -51,4 +56,9 @@ async function generateKey() {
   console.log(`Use as Bearer:     Authorization: Bearer ${apiKey}`);
 }
 
-generateKey().then(() => process.exit(0)).catch((err) => { console.error("Failed:", err); process.exit(1); });
+generateKey()
+  .then(() => process.exit(0))
+  .catch((err) => {
+    console.error("Failed:", err);
+    process.exit(1);
+  });

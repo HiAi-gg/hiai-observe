@@ -7,7 +7,7 @@
 
 import { eq } from "drizzle-orm";
 import { db } from "../../src/store/db.js";
-import { events, issues, projects, traces } from "../../src/store/schema.js";
+import { events, issues, logs, projects, traces } from "../../src/store/schema.js";
 
 export const TEST_PROJECT_NAME = "integration-test-project";
 export const TEST_PROJECT_SLUG = "integration-test-project";
@@ -57,6 +57,7 @@ export async function cleanupTestData(): Promise<void> {
   // Delete in FK order
   await db.delete(events).where(eq(events.projectId, projectId));
   await db.delete(traces).where(eq(traces.projectId, projectId));
+  await db.delete(logs).where(eq(logs.projectId, projectId));
   await db.delete(issues).where(eq(issues.projectId, projectId));
   await db.delete(projects).where(eq(projects.id, projectId));
 }

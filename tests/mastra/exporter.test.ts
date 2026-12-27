@@ -18,7 +18,7 @@ function makeSpan(overrides: Partial<AnyExportedSpan> = {}): AnyExportedSpan {
     isEvent: false,
     startTime: new Date("2026-01-01T00:00:00.000Z"),
     endTime: new Date("2026-01-01T00:00:01.000Z"),
-    attributes: { model: "gpt-4o" } as AnyExportedSpan["attributes"],
+    attributes: { model: "gpt-6.2-sol" } as AnyExportedSpan["attributes"],
     metadata: { userId: "u-42" },
     ...overrides,
   } as AnyExportedSpan;
@@ -96,7 +96,7 @@ describe("HiaiObserveExporter", () => {
           parentSpanId: "parent-0",
           name: "MODEL_GENERATION",
           attributes: {
-            model: "gpt-4o",
+            model: "gpt-6.2-sol",
             tokens: 42,
             ratio: 1.5,
             ok: true,
@@ -126,7 +126,7 @@ describe("HiaiObserveExporter", () => {
 
     // Attribute value-type discrimination: int / double / bool / string.
     const attr = (k: string) => span.attributes.find((a: { key: string }) => a.key === k)?.value;
-    expect(attr("attr.model")).toEqual({ stringValue: "gpt-4o" });
+    expect(attr("attr.model")).toEqual({ stringValue: "gpt-6.2-sol" });
     expect(attr("attr.tokens")).toEqual({ intValue: "42" });
     expect(attr("attr.ratio")).toEqual({ doubleValue: 1.5 });
     expect(attr("attr.ok")).toEqual({ boolValue: true });

@@ -3,17 +3,18 @@ import { and, desc, eq } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 import { z } from "zod";
 import { groupEvent, groupEventInTransaction } from "../ingestion/grouper.js";
+import { parseEnvelopeItems, readEnvelope } from "../ingestion/sentry-envelope.js";
 import type { SentryEvent } from "../ingestion/sentry-parser.js";
-import {
-  extractBreadcrumbs,
-  parseSentryEnvelope,
-  parseSentryEvent,
-} from "../ingestion/sentry-parser.js";
+import { extractBreadcrumbs, parseSentryEvent } from "../ingestion/sentry-parser.js";
 import { lookupProject, resolveApiKey } from "../lib/auth.js";
+import { ingestAuthorization } from "../lib/auth-key.js";
 import { checkWriteAccess } from "../lib/rbac.js";
+import { bodyErrorResponse, readBody } from "../lib/request-body.js";
 import { scopedSentryProject } from "../lib/sentry-ingest-credential.js";
 import { db } from "../store/db.js";
+import { insertLogs } from "../store/logs.js";
 import { events, issues, sentryIngestReceipts } from "../store/schema.js";
+import { insertTraces } from "../store/traces.js";
 
 const MAX_BODY_BYTES = 5 * 1024 * 1024; // 5MB
 const MAX_CONTEXT_BYTES = 64 * 1024; // 64KB hard cap on stored per-event context jsonb
@@ -160,6 +161,15 @@ async function authorizeProject(authHeader: string | undefined): Promise<string 
   return project?.projectId ?? null;
 }
 
+/**
+ * Sentry SDKs require a numeric project id in the DSN, while Observe projects
+ * have UUIDs. The key already identifies exactly one project, so a numeric
+ * path segment means "the project this key belongs to". A UUID must match.
+ */
+function matchesProject(pathId: string, projectId: string): boolean {
+  return pathId === projectId || /^\d{1,20}$/.test(pathId);
+}
+
 const explicitSentryLevel = z.enum(["fatal", "error", "warning", "log", "info", "debug"]);
 
 type ParsedEvent = ReturnType<typeof parseSentryEvent>;
@@ -186,7 +196,10 @@ function storedEvent(
 
 async function ingestEvent(projectId: string, parsed: ParsedEvent) {
   const { issueId } = await groupEvent(projectId, parsed);
-  await db.insert(events).values(storedEvent(projectId, issueId, parsed));
+  const level = explicitSentryLevel.safeParse(parsed.rawPayload.level);
+  await db
+    .insert(events)
+    .values(storedEvent(projectId, issueId, parsed, level.success ? level.data : undefined));
   return { id: parsed.eventId };
 }
 
@@ -244,14 +257,15 @@ export const sentryIngestPlugin = new Elysia({ prefix: "/api" })
     "/:projectId/store",
     async ({ headers, body, params, request, set }) => {
       const dedicatedProjectId = scopedSentryProject(request);
-      const authorizedProjectId = dedicatedProjectId ?? await authorizeProject(headers.authorization);
+      const authorizedProjectId =
+        dedicatedProjectId ?? (await authorizeProject(ingestAuthorization(request)));
       if (!authorizedProjectId) {
         set.status = 401;
         return { error: "Invalid API key" };
       }
 
       // CRITICAL: ensure URL projectId matches the authenticated project
-      if (authorizedProjectId !== params.projectId) {
+      if (!matchesProject(params.projectId, authorizedProjectId)) {
         set.status = 403;
         return { error: "Project mismatch" };
       }
@@ -308,7 +322,8 @@ export const sentryIngestPlugin = new Elysia({ prefix: "/api" })
     "/:projectId/store/receipts/:eventId",
     async ({ headers, params, request, set }) => {
       set.headers["cache-control"] = "no-store";
-      const projectId = scopedSentryProject(request) ?? await authorizeProject(headers.authorization);
+      const projectId =
+        scopedSentryProject(request) ?? (await authorizeProject(headers.authorization));
       if (!projectId) {
         set.status = 401;
         return { error: "Invalid API key" };
@@ -350,23 +365,45 @@ export const sentryIngestPlugin = new Elysia({ prefix: "/api" })
         return { error: "Recovery observation is not fresh" };
       }
       const result = await db.transaction(async (tx) => {
-        const [event] = await tx.select({ issueId: events.issueId, tags: events.tags })
+        const [event] = await tx
+          .select({ issueId: events.issueId, tags: events.tags })
           .from(sentryIngestReceipts)
-          .innerJoin(events, and(eq(events.projectId, projectId), eq(events.fingerprint, params.eventId)))
-          .where(and(receiptScope(projectId, params.eventId), eq(sentryIngestReceipts.payloadSha256, body.payloadSha256)))
+          .innerJoin(
+            events,
+            and(eq(events.projectId, projectId), eq(events.fingerprint, params.eventId)),
+          )
+          .where(
+            and(
+              receiptScope(projectId, params.eventId),
+              eq(sentryIngestReceipts.payloadSha256, body.payloadSha256),
+            ),
+          )
           .limit(1);
         if (!event?.issueId || event.tags?.service !== "hiai-capacity") return "missing";
         const { node, mount, condition } = event.tags;
-        if (!node || !mount || !["DISK_CRITICAL", "INODES_CRITICAL"].includes(condition ?? "")) return "missing";
-        const [issue] = await tx.select().from(issues)
+        if (!node || !mount || !["DISK_CRITICAL", "INODES_CRITICAL"].includes(condition ?? ""))
+          return "missing";
+        const [issue] = await tx
+          .select()
+          .from(issues)
           .where(and(eq(issues.id, event.issueId), eq(issues.projectId, projectId)))
-          .limit(1).for("update");
-        if (!issue || issue.fingerprint !== ["hiai-capacity-v1", node, mount, condition].join("::")) return "missing";
-        const latest = await tx.select({ eventId: events.fingerprint }).from(events)
+          .limit(1)
+          .for("update");
+        if (!issue || issue.fingerprint !== ["hiai-capacity-v1", node, mount, condition].join("::"))
+          return "missing";
+        const latest = await tx
+          .select({ eventId: events.fingerprint })
+          .from(events)
           .where(and(eq(events.projectId, projectId), eq(events.issueId, issue.id)))
-          .orderBy(desc(events.createdAt)).limit(2);
-        if (latest[0]?.eventId !== params.eventId || latest[1]?.eventId === params.eventId
-            || observedAt <= issue.lastSeen.getTime() || issue.status === "ignored") return "conflict";
+          .orderBy(desc(events.createdAt))
+          .limit(2);
+        if (
+          latest[0]?.eventId !== params.eventId ||
+          latest[1]?.eventId === params.eventId ||
+          observedAt <= issue.lastSeen.getTime() ||
+          issue.status === "ignored"
+        )
+          return "conflict";
         if (issue.status !== "resolved") {
           await tx.update(issues).set({ status: "resolved" }).where(eq(issues.id, issue.id));
         }
@@ -374,53 +411,70 @@ export const sentryIngestPlugin = new Elysia({ prefix: "/api" })
       });
       if (typeof result === "object") return result;
       set.status = result === "missing" ? 404 : 409;
-      return { error: result === "missing" ? "Capacity receipt not found" : "Capacity episode changed" };
+      return {
+        error: result === "missing" ? "Capacity receipt not found" : "Capacity episode changed",
+      };
     },
     {
-      params: t.Object({ projectId: t.String({ format: "uuid" }), eventId: t.String({ pattern: "^[a-f0-9]{32}$" }) }),
-      body: t.Object({ observedAt: t.String({ format: "date-time" }), payloadSha256: t.String({ pattern: "^[a-f0-9]{64}$" }) }),
+      params: t.Object({
+        projectId: t.String({ format: "uuid" }),
+        eventId: t.String({ pattern: "^[a-f0-9]{32}$" }),
+      }),
+      body: t.Object({
+        observedAt: t.String({ format: "date-time" }),
+        payloadSha256: t.String({ pattern: "^[a-f0-9]{64}$" }),
+      }),
     },
   )
   .post(
     "/:projectId/envelope",
-    async ({ headers, body, params, set }) => {
-      const authorizedProjectId = await authorizeProject(headers.authorization);
+    async ({ params, request, set }) => {
+      const authorizedProjectId = await authorizeProject(ingestAuthorization(request));
       if (!authorizedProjectId) {
         set.status = 401;
         return { error: "Invalid API key" };
       }
-
-      // CRITICAL: ensure URL projectId matches the authenticated project
-      if (authorizedProjectId !== params.projectId) {
+      if (!matchesProject(params.projectId, authorizedProjectId)) {
         set.status = 403;
         return { error: "Project mismatch" };
       }
 
-      // Body size guard for envelope (string or binary)
-      const bodySize = typeof body === "string" ? body.length : (body as Uint8Array).byteLength;
-      if (bodySize > MAX_BODY_BYTES) {
-        set.status = 413;
-        return { error: "Payload too large", detail: "Max size: 5MB" };
+      let body: Uint8Array;
+      try {
+        body = await readBody(request, MAX_BODY_BYTES);
+      } catch (err) {
+        const failure = bodyErrorResponse(err);
+        if (!failure) throw err;
+        set.status = failure.status;
+        return { error: failure.error };
       }
 
-      const text = typeof body === "string" ? body : new TextDecoder().decode(body as Uint8Array);
-      const parsedEvents = parseSentryEnvelope(text);
-
-      if (parsedEvents.length === 0) {
+      const envelope = readEnvelope(body);
+      if (!envelope) {
         set.status = 400;
-        return { error: "No valid events in envelope" };
+        return { error: "Invalid envelope" };
       }
 
+      const {
+        events: parsedEvents,
+        spans,
+        logs,
+      } = parseEnvelopeItems(authorizedProjectId, envelope);
       const results = [];
       for (const parsed of parsedEvents) {
-        const result = await ingestEvent(authorizedProjectId, parsed);
-        results.push(result);
+        results.push(await ingestEvent(authorizedProjectId, parsed));
       }
+      if (spans.length > 0) await insertTraces(spans);
+      if (logs.length > 0) await insertLogs(logs);
 
+      // Sessions, client reports and other items need no storage. They still
+      // get a 200: SDKs treat an error as a delivery failure.
+      if (results.length === 0) return {};
       return results.length === 1 ? results[0] : results;
     },
     {
+      // The body is read raw: SDKs send it compressed and with varying media types.
+      parse: "none",
       params: t.Object({ projectId: t.String() }),
-      body: t.Any(),
     },
   );

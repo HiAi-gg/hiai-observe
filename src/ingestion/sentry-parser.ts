@@ -1,5 +1,3 @@
-import { logger } from "../lib/logger.js";
-
 export interface StackFrame {
   filename: string;
   function: string;
@@ -15,6 +13,7 @@ export interface StackFrame {
 export interface SentryEvent {
   event_id?: string;
   message?: string;
+  logentry?: { message?: string; formatted?: string };
   exception?: {
     values?: Array<{
       type?: string;
@@ -182,6 +181,8 @@ function parseBreadcrumbs(event: SentryEvent): ParsedEvent["breadcrumbs"] {
 
 function buildMessage(event: SentryEvent): string | null {
   if (event.message) return event.message;
+  const entry = event.logentry?.formatted ?? event.logentry?.message;
+  if (entry) return entry;
   const exc = event.exception?.values?.[0];
   if (exc?.type && exc?.value) return `${exc.type}: ${exc.value}`;
   return null;
@@ -211,54 +212,4 @@ export function parseSentryEvent(raw: SentryEvent): ParsedEvent {
     environment: raw.environment ?? null,
     rawPayload: raw,
   };
-}
-
-/**
- * Parse Sentry envelope format (SDK v7+).
- * Envelope = header line + item header line + item payload (all JSON, newline-separated)
- */
-export function parseSentryEnvelope(body: string): ParsedEvent[] {
-  const lines = body.split("\n").filter((l) => l.trim());
-  const events: ParsedEvent[] = [];
-  let i = 0;
-
-  // First line is envelope header
-  const envelopeHeader = safeJson(lines[i] ?? "");
-  i++;
-
-  while (i < lines.length - 1) {
-    const itemHeader = safeJson(lines[i] ?? "");
-    i++;
-    if (i >= lines.length) break;
-
-    const payload = safeJson(lines[i] ?? "");
-    i++;
-
-    if (itemHeader?.type === "event" || itemHeader?.type === "transaction") {
-      if (payload && typeof payload === "object") {
-        const event = payload as SentryEvent;
-        if (!event.event_id && envelopeHeader?.event_id) {
-          event.event_id = envelopeHeader.event_id as string;
-        }
-        events.push(parseSentryEvent(event));
-      }
-    }
-  }
-
-  return events;
-}
-
-function safeJson(line: string): Record<string, unknown> | null {
-  try {
-    return JSON.parse(line) as Record<string, unknown>;
-  } catch (err) {
-    // Malformed envelope/header lines are common (clients sometimes send
-    // blank separators or partial frames); null is the right sentinel for
-    // the parser. Debug-log the failure so it's diagnosable in dev.
-    logger.debug("safeJson: ignoring malformed JSON line", {
-      preview: line.slice(0, 80),
-      error: String(err),
-    });
-    return null;
-  }
 }

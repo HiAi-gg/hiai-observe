@@ -117,7 +117,7 @@ describe("parseMastraTrace", () => {
         name: "content-writer",
         attributes: {
           "mastra.agent": "content-writer",
-          "gen_ai.request.model": "gpt-4o",
+          "gen_ai.request.model": "gpt-6.2-sol",
           "gen_ai.usage.prompt_tokens": "1500",
           "gen_ai.usage.completion_tokens": "800",
           "gen_ai.usage.total_tokens": "2300",
@@ -141,7 +141,7 @@ describe("parseMastraTrace", () => {
 
     expect(result.agentInteractions).toHaveLength(1);
     expect(result.agentInteractions[0].agentName).toBe("content-writer");
-    expect(result.agentInteractions[0].model).toBe("gpt-4o");
+    expect(result.agentInteractions[0].model).toBe("gpt-6.2-sol");
     expect(result.agentInteractions[0].prompt).toBe("Write an article about AI");
     expect(result.agentInteractions[0].response).toBe("Here is your article...");
     expect(result.agentInteractions[0].promptTokens).toBe(1500);
@@ -234,7 +234,7 @@ describe("extractTokenUsageFromSpans", () => {
     const spans: ParsedSpan[] = [
       makeSpan({
         attributes: {
-          "gen_ai.request.model": "gpt-4o",
+          "gen_ai.request.model": "gpt-6.2-sol",
           "gen_ai.usage.prompt_tokens": "1000",
           "gen_ai.usage.completion_tokens": "500",
           "gen_ai.usage.total_tokens": "1500",
@@ -243,7 +243,7 @@ describe("extractTokenUsageFromSpans", () => {
       makeSpan({
         spanId: "span2",
         attributes: {
-          model: "claude-3.5-sonnet",
+          model: "claude-sonnet-5-6",
           "gen_ai.usage.prompt_tokens": "2000",
           "gen_ai.usage.completion_tokens": "800",
           "gen_ai.usage.total_tokens": "2800",
@@ -254,10 +254,10 @@ describe("extractTokenUsageFromSpans", () => {
     const result = extractTokenUsageFromSpans(spans);
 
     expect(result).toHaveLength(2);
-    expect(result[0].model).toBe("gpt-4o");
+    expect(result[0].model).toBe("gpt-6.2-sol");
     expect(result[0].promptTokens).toBe(1000);
     expect(result[0].totalTokens).toBe(1500);
-    expect(result[1].model).toBe("claude-3.5-sonnet");
+    expect(result[1].model).toBe("claude-sonnet-5-6");
   });
 
   it("ignores spans without token usage", () => {
@@ -273,7 +273,7 @@ describe("extractTokenUsageFromSpans", () => {
       makeSpan({
         attributes: {
           "gen_ai.provider.name": "openai",
-          "gen_ai.request.model": "gpt-4o",
+          "gen_ai.request.model": "gpt-6.2-sol",
           "gen_ai.usage.input_tokens": "750",
           "gen_ai.usage.output_tokens": "250",
         },
@@ -283,7 +283,7 @@ describe("extractTokenUsageFromSpans", () => {
     const result = extractTokenUsageFromSpans(spans);
 
     expect(result).toHaveLength(1);
-    expect(result[0].model).toBe("gpt-4o");
+    expect(result[0].model).toBe("gpt-6.2-sol");
     expect(result[0].promptTokens).toBe(750);
     expect(result[0].completionTokens).toBe(250);
     // No total_tokens attribute — total is computed as prompt + completion.
@@ -295,7 +295,7 @@ describe("extractTokenUsageFromSpans", () => {
       makeSpan({
         attributes: {
           "gen_ai.system": "openai",
-          "gen_ai.request.model": "gpt-4o",
+          "gen_ai.request.model": "gpt-6.2-sol",
           "gen_ai.usage.prompt_tokens": "100",
           "gen_ai.usage.completion_tokens": "50",
           "gen_ai.usage.total_tokens": "175", // includes reasoning_tokens
@@ -318,7 +318,7 @@ describe("parseMastraTrace — generic OpenTelemetry GenAI spans", () => {
         name: "openai.chat",
         attributes: {
           "gen_ai.system": "openai",
-          "gen_ai.request.model": "gpt-4o",
+          "gen_ai.request.model": "gpt-6.2-sol",
           "gen_ai.usage.prompt_tokens": "1200",
           "gen_ai.usage.completion_tokens": "600",
           "gen_ai.usage.total_tokens": "1800",
@@ -336,7 +336,7 @@ describe("parseMastraTrace — generic OpenTelemetry GenAI spans", () => {
     const g = result.genericAiInteractions[0];
     expect(g.spanId).toBe("otel1");
     expect(g.system).toBe("openai");
-    expect(g.model).toBe("gpt-4o");
+    expect(g.model).toBe("gpt-6.2-sol");
     expect(g.promptTokens).toBe(1200);
     expect(g.completionTokens).toBe(600);
     expect(g.totalTokens).toBe(1800);
@@ -352,7 +352,7 @@ describe("parseMastraTrace — generic OpenTelemetry GenAI spans", () => {
         attributes: {
           "gen_ai.provider.name": "anthropic",
           "gen_ai.operation.name": "chat",
-          "gen_ai.request.model": "claude-3-opus",
+          "gen_ai.request.model": "claude-opus-5-6",
           "gen_ai.request.max_tokens": "1024",
           "gen_ai.usage.input_tokens": "800",
           "gen_ai.usage.output_tokens": "300",
@@ -367,7 +367,7 @@ describe("parseMastraTrace — generic OpenTelemetry GenAI spans", () => {
     const g = result.genericAiInteractions[0];
     expect(g.system).toBe("anthropic");
     expect(g.operation).toBe("chat");
-    expect(g.model).toBe("claude-3-opus");
+    expect(g.model).toBe("claude-opus-5-6");
     expect(g.maxTokens).toBe(1024);
     expect(g.promptTokens).toBe(800);
     expect(g.completionTokens).toBe(300);
@@ -381,7 +381,7 @@ describe("parseMastraTrace — generic OpenTelemetry GenAI spans", () => {
         spanId: "otel3",
         attributes: {
           "gen_ai.provider.name": "openai",
-          "gen_ai.request.model": "gpt-4o",
+          "gen_ai.request.model": "gpt-6.2-sol",
           "gen_ai.usage.input_tokens": "100",
           "gen_ai.usage.output_tokens": "50",
           "gen_ai.response.finish_reasons": "stop,length",
@@ -391,7 +391,7 @@ describe("parseMastraTrace — generic OpenTelemetry GenAI spans", () => {
         spanId: "otel4",
         attributes: {
           "gen_ai.provider.name": "openai",
-          "gen_ai.request.model": "gpt-4o",
+          "gen_ai.request.model": "gpt-6.2-sol",
           "gen_ai.usage.input_tokens": "10",
           "gen_ai.usage.output_tokens": "5",
           "gen_ai.response.finish_reasons": '["tool_calls", "stop"]',
@@ -414,7 +414,7 @@ describe("parseMastraTrace — generic OpenTelemetry GenAI spans", () => {
         attributes: {
           "otel.scope.name": "langchain.llm",
           "gen_ai.system": "openai",
-          "gen_ai.request.model": "gpt-4o",
+          "gen_ai.request.model": "gpt-6.2-sol",
           "gen_ai.usage.prompt_tokens": "100",
           "gen_ai.usage.completion_tokens": "50",
           "gen_ai.usage.total_tokens": "150",
@@ -437,7 +437,7 @@ describe("parseMastraTrace — generic OpenTelemetry GenAI spans", () => {
         attributes: {
           "otel.scope.name": "openinference.instrumentation.openai",
           "gen_ai.system": "openai",
-          "gen_ai.request.model": "gpt-4o",
+          "gen_ai.request.model": "gpt-6.2-sol",
           "gen_ai.usage.input_tokens": "300",
           "gen_ai.usage.output_tokens": "200",
         },
@@ -448,7 +448,7 @@ describe("parseMastraTrace — generic OpenTelemetry GenAI spans", () => {
         attributes: {
           // No scope name; system still recoverable.
           "gen_ai.provider.name": "google",
-          "gen_ai.request.model": "gemini-1.5-pro",
+          "gen_ai.request.model": "gemini-3.8-flash",
           "gen_ai.usage.input_tokens": "5",
           "gen_ai.usage.output_tokens": "5",
         },
@@ -471,7 +471,7 @@ describe("parseMastraTrace — generic OpenTelemetry GenAI spans", () => {
         spanId: "otel5",
         attributes: {
           "gen_ai.system": "anthropic",
-          "gen_ai.request.model": "claude-3-haiku",
+          "gen_ai.request.model": "claude-haiku-5-5",
           "gen_ai.usage.input_tokens": "12",
           "gen_ai.usage.output_tokens": "34",
         },
@@ -491,7 +491,7 @@ describe("parseMastraTrace — generic OpenTelemetry GenAI spans", () => {
         spanId: "mastra-agent",
         attributes: {
           "mastra.agent": "content-writer",
-          "gen_ai.request.model": "gpt-4o",
+          "gen_ai.request.model": "gpt-6.2-sol",
           "gen_ai.usage.prompt_tokens": "100",
           "gen_ai.usage.completion_tokens": "50",
           "gen_ai.usage.total_tokens": "150",
@@ -522,7 +522,7 @@ describe("parseMastraTrace — generic OpenTelemetry GenAI spans", () => {
         name: "openai.chat",
         attributes: {
           "gen_ai.system": "openai",
-          "gen_ai.request.model": "gpt-4o",
+          "gen_ai.request.model": "gpt-6.2-sol",
           "gen_ai.usage.prompt_tokens": "5",
           "gen_ai.usage.completion_tokens": "5",
           "gen_ai.usage.total_tokens": "10",
@@ -542,7 +542,7 @@ describe("parseMastraTrace — generic OpenTelemetry GenAI spans", () => {
         spanId: "bad1",
         attributes: {
           "gen_ai.system": "openai",
-          "gen_ai.request.model": "gpt-4o",
+          "gen_ai.request.model": "gpt-6.2-sol",
           "gen_ai.usage.prompt_tokens": "not-a-number",
           "gen_ai.usage.completion_tokens": "",
           "gen_ai.usage.total_tokens": "0",
@@ -582,7 +582,7 @@ describe("parseMastraTrace — generic OpenTelemetry GenAI spans", () => {
         attributes: {
           "otel.scope.name": "langchain.llm",
           "gen_ai.system": "openai",
-          "gen_ai.request.model": "gpt-4o",
+          "gen_ai.request.model": "gpt-6.2-sol",
           "gen_ai.usage.prompt_tokens": "200",
           "gen_ai.usage.completion_tokens": "100",
           "gen_ai.usage.total_tokens": "300",

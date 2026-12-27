@@ -87,8 +87,8 @@ async function getMonitorStatus(
   const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
   const checks = await db
     .select({
-      total: sql<number>`count(*)`,
-      successCount: sql<number>`count(*) filter (where ${uptimeChecks.success} = true)`,
+      total: sql<number>`count(*)::int`,
+      successCount: sql<number>`count(*) filter (where ${uptimeChecks.success} = true)::int`,
     })
     .from(uptimeChecks)
     .where(and(eq(uptimeChecks.monitorId, monitor.id), gte(uptimeChecks.checkedAt, since24h)));

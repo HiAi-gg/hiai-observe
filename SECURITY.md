@@ -4,7 +4,7 @@
 
 **Please do not report security vulnerabilities through public GitHub issues, discussions, or any other public channel.**
 
-Report privately by emailing **security@hiai-gg.dev**. Include as much of the following as you can:
+Use [private reporting on GitHub](https://github.com/HiAi-gg/hiai-observe/security/advisories/new). If that page is not available to you, open an issue that only asks for a private contact, without any details of the problem. Include as much of the following as you can:
 
 - A clear description of the issue and its impact
 - Steps to reproduce, or a proof-of-concept
@@ -18,15 +18,15 @@ Please practice responsible disclosure: give us a reasonable window to investiga
 
 ## Supported Versions
 
-HiAi Observe is pre-1.0 (currently `0.2.x`). Security fixes are backported only to the latest minor release line. Older versions receive no patches.
+HiAi Observe is pre-1.0 (currently `0.3.x`). Security fixes are backported only to the latest minor release line. Older versions receive no patches.
 
 | Version | Supported          | Notes                                     |
 |---------|--------------------|-------------------------------------------|
-| `0.2.x` | ✅ Active          | Current development line; gets all fixes  |
-| `0.1.x` | ❌ End of life     | Upgrade to the latest `0.2.x` release     |
+| `0.3.x` | ✅ Active          | Current development line; gets all fixes  |
+| `0.2.x` and older | ❌ End of life | Upgrade to the latest `0.3.x` release |
 | `main`  | ⚠️ Best-effort     | The next minor; may receive fixes before a tagged release |
 
-**Recommendation:** Always run the latest `0.2.x` release. Watch the [GitHub Releases page](https://github.com/HiAi-gg/hiai-observe/releases) (or the `CHANGELOG.md`) for security-relevant updates and follow the standard Docker upgrade flow (`docker compose pull && docker compose up -d`).
+**Recommendation:** Always run the latest `0.3.x` release. Watch the [GitHub Releases page](https://github.com/HiAi-gg/hiai-observe/releases) (or the `CHANGELOG.md`) for security-relevant updates and follow the standard Docker upgrade flow (`docker compose pull && docker compose up -d`).
 
 ## Scope
 
@@ -45,7 +45,7 @@ HiAi Observe is designed as a **self-hosted, single-container** observability pl
   - Alert dispatcher and notification channels (Telegram, Discord, SMTP)
   - Uptime worker, Docker stats collector, host resource collector, log streamer
 - **Configuration defaults** shipped in `docker-compose.yml`, `docker-compose.prod.yml`, and `.env.example`.
-- **Published Docker images** under `ghcr.io/hiai-gg/hiai-observe` (or the org's equivalent registry).
+- **Published Docker images** under `ghcr.io/hiai-gg/hiai-observe` and `vgalibov/hiai-observe`.
 
 ### Out of scope
 

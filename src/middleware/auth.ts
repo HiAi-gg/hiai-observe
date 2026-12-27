@@ -1,7 +1,8 @@
 import type { Context } from "elysia";
 import { adminKeyFromRequest } from "../lib/admin-auth.js";
 import { lookupProject, resolveApiKey } from "../lib/auth.js";
-import { hasReservedRouteCredential } from "../lib/auth-key.js";
+import { hasReservedRouteCredential, ingestAuthorization } from "../lib/auth-key.js";
+import { resolveStaffSession } from "../lib/better-auth.js";
 import { isIssueReadRoute, issueReadKeyFromRequest } from "../lib/issue-read-credential.js";
 import { checkWriteAccess } from "../lib/rbac.js";
 import { scopedSentryProject } from "../lib/sentry-ingest-credential.js";
@@ -22,6 +23,8 @@ import { isTraceReadRoute, traceReadKeyFromRequest } from "../lib/trace-read-cre
  * Matching is exact or `prefix + "/"` — never a raw startsWith of a
  * short token like `/api/admin` that would also skip `/api/administration`.
  */
+const MCP_PATH = "/api/mcp";
+
 /** Exact public paths (children are NOT public). */
 export const PUBLIC_EXACT = new Set([
   "/",
@@ -70,12 +73,11 @@ export async function resolveProjectId(request: Request): Promise<string | undef
     return undefined;
   }
 
-  const authHeader = request.headers.get("authorization");
+  const authHeader = ingestAuthorization(request);
   const apiKeyHeader = request.headers.get("x-api-key");
 
   const parsed =
-    resolveApiKey(authHeader ?? undefined) ??
-    (apiKeyHeader ? { apiKey: apiKeyHeader.trim() } : null);
+    resolveApiKey(authHeader) ?? (apiKeyHeader ? { apiKey: apiKeyHeader.trim() } : null);
   if (!parsed) {
     return undefined;
   }
@@ -96,17 +98,24 @@ export async function authGuard({
 
   if (hasReservedRouteCredential(request)) {
     // The corresponding handlers also verify their dedicated bearer and grant.
-    if (!request.headers.has("x-api-key") && (
-      (isIssueReadRoute(request) && issueReadKeyFromRequest(request)) ||
-      (isTraceReadRoute(request) && traceReadKeyFromRequest(request)) ||
-      scopedSentryProject(request)
-    )) return undefined;
-    const traceDetailRequest = request.method === "GET" && path.startsWith("/api/traces/") &&
+    if (
+      !request.headers.has("x-api-key") &&
+      ((isIssueReadRoute(request) && issueReadKeyFromRequest(request)) ||
+        (isTraceReadRoute(request) && traceReadKeyFromRequest(request)) ||
+        scopedSentryProject(request))
+    )
+      return undefined;
+    const traceDetailRequest =
+      request.method === "GET" &&
+      path.startsWith("/api/traces/") &&
       traceReadKeyFromRequest(request) !== null;
-    return new Response(JSON.stringify({ error: traceDetailRequest ? "Unauthorized" : "Scoped read access denied" }), {
-      status: traceDetailRequest ? 401 : 403,
-      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
-    });
+    return new Response(
+      JSON.stringify({ error: traceDetailRequest ? "Unauthorized" : "Scoped read access denied" }),
+      {
+        status: traceDetailRequest ? 401 : 403,
+        headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+      },
+    );
   }
 
   if (shouldSkipAuth(path, request.method)) return undefined;
@@ -118,6 +127,13 @@ export async function authGuard({
 
   const projectId = await resolveProjectId(request);
   if (!projectId) {
+    // Allow authenticated Better Auth staff session when no API key is sent.
+    const hasApiKeyHeader = Boolean(
+      request.headers.get("authorization") || request.headers.get("x-api-key"),
+    );
+    if (!hasApiKeyHeader && (await resolveStaffSession(request))) {
+      return undefined;
+    }
     set.status = 401;
     return new Response(JSON.stringify({ error: "Unauthorized" }), {
       status: 401,
@@ -129,7 +145,9 @@ export async function authGuard({
     });
   }
 
-  if (!(await checkWriteAccess(projectId, request.method))) {
+  // MCP is always POST, and its tools only read.
+  const method = path === MCP_PATH ? "GET" : request.method;
+  if (!(await checkWriteAccess(projectId, method))) {
     set.status = 403;
     return new Response(
       JSON.stringify({ error: "Forbidden: write access requires admin or member role" }),

@@ -106,7 +106,7 @@ export interface GenericAiInteraction {
   system: string | null;
   /** Operation: "chat", "embeddings", "text_completion", "generate_content", ... */
   operation: string | null;
-  /** Requested model — e.g. "gpt-4o", "claude-3-opus", "gemini-1.5-pro". */
+  /** Requested model — e.g. "claude-opus-5-6", "gpt-6.2-sol", "gemini-3.8-flash". */
   model: string | null;
   /** Max tokens requested, if reported. */
   maxTokens: number | null;
@@ -297,8 +297,9 @@ function inferFramework(attrs: Record<string, string>): string {
 }
 
 function statusCode(raw: string | undefined): "ok" | "error" | "unset" {
-  if (raw === "STATUS_CODE_OK" || raw === "Ok" || raw === "2") return "ok";
-  if (raw === "STATUS_CODE_ERROR" || raw === "Error") return "error";
+  const code = raw?.replace(/^STATUS_CODE_/, "").toUpperCase();
+  if (code === "OK" || code === "1") return "ok";
+  if (code === "ERROR" || code === "2") return "error";
   return "unset";
 }
 

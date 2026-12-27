@@ -1,4 +1,4 @@
-import { and, count, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db } from "./db.js";
 import { uptimeChecks, uptimeMonitors } from "./schema.js";
 
@@ -221,4 +221,46 @@ export async function getUptimePercentages(
     if (!map.has(id)) map.set(id, 100);
   }
   return map;
+}
+
+/** Uptime percentage per UTC day (`YYYY-MM-DD`). Days without checks are absent. */
+export async function getDailyUptime(
+  monitorIds: string[],
+  days: number,
+): Promise<Map<string, Array<{ day: string; uptimePercent: number }>>> {
+  const map = new Map<string, Array<{ day: string; uptimePercent: number }>>();
+  if (monitorIds.length === 0) return map;
+  const since = new Date(Date.now() - (days - 1) * 86_400_000);
+  since.setUTCHours(0, 0, 0, 0);
+  const day = sql<string>`to_char(${uptimeChecks.checkedAt}, 'YYYY-MM-DD')`;
+
+  const rows = await db
+    .select({
+      monitorId: uptimeChecks.monitorId,
+      day,
+      total: count(),
+      up: sql<number>`COUNT(*) FILTER (WHERE ${uptimeChecks.success} = true)`.mapWith(Number),
+    })
+    .from(uptimeChecks)
+    .where(and(inArray(uptimeChecks.monitorId, monitorIds), gte(uptimeChecks.checkedAt, since)))
+    .groupBy(uptimeChecks.monitorId, sql`2`)
+    .orderBy(sql`2`);
+
+  for (const row of rows) {
+    const list = map.get(row.monitorId) ?? [];
+    list.push({ day: row.day, uptimePercent: Math.round((row.up / row.total) * 10000) / 100 });
+    map.set(row.monitorId, list);
+  }
+  return map;
+}
+
+/** The most recent check of each monitor. */
+export async function getLatestChecks(monitorIds: string[]) {
+  if (monitorIds.length === 0) return new Map<string, typeof uptimeChecks.$inferSelect>();
+  const rows = await db
+    .selectDistinctOn([uptimeChecks.monitorId])
+    .from(uptimeChecks)
+    .where(inArray(uptimeChecks.monitorId, monitorIds))
+    .orderBy(uptimeChecks.monitorId, desc(uptimeChecks.checkedAt));
+  return new Map(rows.map((row) => [row.monitorId, row]));
 }

@@ -1,6 +1,6 @@
 {
   "name": "hiai-observe",
-  "version": "0.2.5",
+  "version": "0.3.0",
   "type": "module",
   "workspaces": [
     "packages/hiai-observe"
@@ -24,29 +24,31 @@
     "seed:extras": "bun run scripts/seed-extras.ts",
     "reset": "bun run scripts/reset-demo.ts",
     "gen-key": "bun run scripts/generate-api-key.ts",
+    "hygiene": "bun run scripts/oss-hygiene-check.ts",
     "docker:prod": "docker compose -f docker-compose.prod.yml up -d",
     "docker:dev": "docker compose up -d",
     "prepare": "husky || true"
   },
   "dependencies": {
-    "@elysiajs/cors": "^1.2.0",
-    "better-auth": "1.7.29",
+    "@elysiajs/cors": "^1.4.3",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "better-auth": "1.7.32",
     "drizzle-orm": "0.45.4",
-    "elysia": "1.4.32",
-    "ioredis": "6.1.1",
-    "postgres": "4.2.0",
+    "elysia": "1.4.34",
+    "ioredis": "6.2.0",
+    "postgres": "4.4.0",
     "protobufjs": "8.8.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "vite": "7.3.8",
-    "@biomejs/biome": "^2.5.10",
-    "@types/bun": "^1.4.1",
-    "@types/pg": "^8.20.0",
+    "@biomejs/biome": "^2.6.12",
+    "@types/bun": "^1.5.0",
+    "@types/pg": "^8.23.1",
     "@vitest/coverage-v8": "5.1.2",
-    "drizzle-kit": "^0.31.10",
+    "drizzle-kit": "^0.31.11",
     "husky": "^9.1.7",
     "typescript": "7.1.2",
+    "vite": "7.3.8",
     "vitest": "5.1.2"
   }
 }

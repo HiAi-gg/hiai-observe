@@ -2,6 +2,7 @@ import { and, desc, eq, gte, lte } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 import { applyScope, isScope } from "../lib/project-scope.js";
 import { db } from "../store/db.js";
+import { levelCondition } from "../store/logs.js";
 import { issues, logs, traces } from "../store/schema.js";
 
 const MAX_RANGE_DAYS = 90;
@@ -178,7 +179,7 @@ export const exportRoutes = new Elysia({ prefix: "/api/export" })
 
       const conditions = [gte(logs.timestamp, from), lte(logs.timestamp, to)];
       if (scope.projectId) conditions.push(eq(logs.projectId, scope.projectId));
-      if (query.level) conditions.push(eq(logs.level, query.level));
+      if (query.level) conditions.push(levelCondition(query.level));
       if (query.container) conditions.push(eq(logs.containerId, query.container));
       const where = and(...conditions);
 

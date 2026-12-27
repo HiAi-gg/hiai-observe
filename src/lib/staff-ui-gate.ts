@@ -13,14 +13,16 @@ export function isStaffUiPath(pathname: string): boolean {
   return true;
 }
 
-/** 302 /login for unauthenticated browser navigations to the staff SPA. */
+/** 302 /login for unauthenticated browser navigations when Better Auth is enabled. */
 export async function gateStaffUi(request: Request): Promise<Response | undefined> {
   if (request.method !== "GET" && request.method !== "HEAD") return undefined;
   const url = new URL(request.url);
   if (!isStaffUiPath(url.pathname)) return undefined;
 
+  // Optional auth: when BETTER_AUTH_SECRET is not configured, serve the SPA
+  // directly so OSS users can authenticate with their project API key.
   if (!staffAuth) {
-    return loginRedirect();
+    return undefined;
   }
 
   const session = await staffAuth.api.getSession({ headers: request.headers });

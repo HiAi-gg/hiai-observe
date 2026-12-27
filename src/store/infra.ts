@@ -2,12 +2,28 @@
  * Infrastructure monitoring data access layer.
  */
 
-import { and, desc, eq, gte, lte, sql as sqlFn } from "drizzle-orm";
+import { type AnyColumn, and, desc, eq, gte, lte, or, type SQL, sql as sqlFn } from "drizzle-orm";
 import type { ContainerStats } from "../monitoring/docker-collector.js";
 import type { GpuStat } from "../monitoring/gpu-collector.js";
 import type { HostStats } from "../monitoring/host-collector.js";
 import { db } from "./db.js";
 import { containerStats, gpuStats, hostInfo, hostStats } from "./schema.js";
+
+/** Which hosts a read may return. No fields means every host (instance admin). */
+export interface HostSelection {
+  hostId?: string;
+  /** Limit to the server's own host and the hosts pushed by this project. */
+  projectId?: string;
+}
+
+function hostConditions(column: AnyColumn, { hostId, projectId }: HostSelection) {
+  const conditions: Array<SQL | undefined> = [];
+  if (hostId) conditions.push(eq(column, hostId));
+  if (projectId) {
+    conditions.push(or(eq(column, "local"), sqlFn`starts_with(${column}, ${`${projectId}:`})`));
+  }
+  return conditions;
+}
 
 export async function insertContainerStats(
   stats: ContainerStats[],
@@ -112,14 +128,14 @@ export async function getContainerStatsByContainer(
   containerId: string,
   from: Date,
   to: Date,
-  hostId?: string,
+  hosts: HostSelection = {},
 ) {
-  const conditions = [
+  const conditions: Array<SQL | undefined> = [
     eq(containerStats.containerId, containerId),
     gte(containerStats.collectedAt, from),
     lte(containerStats.collectedAt, to),
   ];
-  if (hostId) conditions.push(eq(containerStats.hostId, hostId));
+  conditions.push(...hostConditions(containerStats.hostId, hosts));
 
   return db
     .select()
@@ -129,9 +145,12 @@ export async function getContainerStatsByContainer(
     .limit(5000);
 }
 
-export async function getHostStatsHistory(from: Date, to: Date, hostId?: string) {
-  const conditions = [gte(hostStats.collectedAt, from), lte(hostStats.collectedAt, to)];
-  if (hostId) conditions.push(eq(hostStats.hostId, hostId));
+export async function getHostStatsHistory(from: Date, to: Date, hosts: HostSelection = {}) {
+  const conditions: Array<SQL | undefined> = [
+    gte(hostStats.collectedAt, from),
+    lte(hostStats.collectedAt, to),
+  ];
+  conditions.push(...hostConditions(hostStats.hostId, hosts));
 
   return db
     .select()
@@ -141,30 +160,25 @@ export async function getHostStatsHistory(from: Date, to: Date, hostId?: string)
     .limit(5000);
 }
 
-export async function getLatestContainerStats(hostId?: string) {
-  const latest = hostId
-    ? await db
-        .select()
-        .from(containerStats)
-        .where(eq(containerStats.hostId, hostId))
-        .orderBy(desc(containerStats.collectedAt))
-        .limit(1)
-    : await db.select().from(containerStats).orderBy(desc(containerStats.collectedAt)).limit(1);
+export async function getLatestContainerStats(hosts: HostSelection = {}) {
+  const conditions = hostConditions(containerStats.hostId, hosts);
+  const [latest] = await db
+    .select({ collectedAt: containerStats.collectedAt })
+    .from(containerStats)
+    .where(and(...conditions))
+    .orderBy(desc(containerStats.collectedAt))
+    .limit(1);
+  if (!latest) return [];
 
-  if (latest.length === 0) return [];
-
-  const latestTime = latest[0]!.collectedAt;
-  const conditions = [eq(containerStats.collectedAt, latestTime)];
-  if (hostId) conditions.push(eq(containerStats.hostId, hostId));
-
+  // >=, not =: Postgres keeps microseconds, the Date read back only milliseconds.
   return db
     .select()
     .from(containerStats)
-    .where(and(...conditions));
+    .where(and(...conditions, gte(containerStats.collectedAt, latest.collectedAt)));
 }
 
-export async function getLatestHostStats(hostId?: string) {
-  const conditions = hostId ? [eq(hostStats.hostId, hostId)] : [];
+export async function getLatestHostStats(hosts: HostSelection = {}) {
+  const conditions = hostConditions(hostStats.hostId, hosts);
   const rows = await db
     .select()
     .from(hostStats)
@@ -195,14 +209,21 @@ export async function getContainerLogCounts(): Promise<Map<string, number>> {
 }
 
 /** List all known hosts (from host_info table). */
-export async function listHosts() {
-  return db.select().from(hostInfo).orderBy(hostInfo.hostId);
+export async function listHosts(hosts: HostSelection = {}) {
+  return db
+    .select()
+    .from(hostInfo)
+    .where(and(...hostConditions(hostInfo.hostId, hosts)))
+    .orderBy(hostInfo.hostId);
 }
 
 /** Get GPU stats history for a host. */
-export async function getGpuStatsHistory(from: Date, to: Date, hostId?: string) {
-  const conditions = [gte(gpuStats.collectedAt, from), lte(gpuStats.collectedAt, to)];
-  if (hostId) conditions.push(eq(gpuStats.hostId, hostId));
+export async function getGpuStatsHistory(from: Date, to: Date, hosts: HostSelection = {}) {
+  const conditions: Array<SQL | undefined> = [
+    gte(gpuStats.collectedAt, from),
+    lte(gpuStats.collectedAt, to),
+  ];
+  conditions.push(...hostConditions(gpuStats.hostId, hosts));
 
   return db
     .select()
@@ -212,8 +233,8 @@ export async function getGpuStatsHistory(from: Date, to: Date, hostId?: string) 
 }
 
 /** Get latest GPU stats per host. */
-export async function getLatestGpuStats(hostId?: string) {
-  const conditions = hostId ? [eq(gpuStats.hostId, hostId)] : [];
+export async function getLatestGpuStats(hosts: HostSelection = {}) {
+  const conditions = hostConditions(gpuStats.hostId, hosts);
   const latest = await db
     .select()
     .from(gpuStats)
@@ -227,11 +248,9 @@ export async function getLatestGpuStats(hostId?: string) {
   // Date we read back is truncated to milliseconds, so an equality match would
   // miss the row. >= returns the latest collection batch (all GPUs share it).
   const latestTime = latest[0]!.collectedAt;
-  const timeConditions = [gte(gpuStats.collectedAt, latestTime)];
-  if (hostId) timeConditions.push(eq(gpuStats.hostId, hostId));
 
   return db
     .select()
     .from(gpuStats)
-    .where(and(...timeConditions));
+    .where(and(...conditions, gte(gpuStats.collectedAt, latestTime)));
 }

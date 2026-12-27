@@ -64,7 +64,6 @@ vi.mock("../../src/ingestion/sentry-parser.js", () => ({
     environment: "production",
     rawPayload: {},
   }),
-  parseSentryEnvelope: vi.fn().mockReturnValue([]),
   extractBreadcrumbs: vi.fn().mockReturnValue([]),
 }));
 

@@ -2,7 +2,7 @@ import { and, desc, eq, ne } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 import { db } from "../store/db.js";
 import { incidents, projects } from "../store/schema.js";
-import { getChecks, getMonitors, getUptimePercentages } from "../store/uptime.js";
+import { getChecks, getDailyUptime, getMonitors, getUptimePercentages } from "../store/uptime.js";
 
 export const statusPagePlugin = new Elysia({ prefix: "/api/status" })
   .get("/:slug", async ({ params: { slug }, set }) => {
@@ -24,7 +24,6 @@ export const statusPagePlugin = new Elysia({ prefix: "/api/status" })
         return {
           id: m.id,
           name: m.name,
-          url: m.url,
           active: m.active,
           uptime24h,
           lastCheck: checks[0] ?? null,
@@ -67,12 +66,16 @@ export const statusPagePlugin = new Elysia({ prefix: "/api/status" })
       const days = query.days ?? 30;
 
       const ids = monitors.map((m) => m.id);
-      const uptimeMap = await getUptimePercentages(ids, days * 24);
+      const [uptimeMap, daily] = await Promise.all([
+        getUptimePercentages(ids, days * 24),
+        getDailyUptime(ids, days),
+      ]);
 
       const history = monitors.map((m) => ({
         monitorId: m.id,
         name: m.name,
         uptimePercent: uptimeMap.get(m.id) ?? 100,
+        daily: daily.get(m.id) ?? [],
       }));
 
       return { history };

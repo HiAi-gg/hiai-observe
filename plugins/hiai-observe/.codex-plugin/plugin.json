@@ -1,0 +1,28 @@
+{
+  "name": "hiai-observe",
+  "version": "0.3.0",
+  "description": "Check errors, traces, AI cost, uptime, logs and infrastructure in your HiAi Observe instance.",
+  "author": {
+    "name": "HiAi",
+    "url": "https://github.com/HiAi-gg"
+  },
+  "homepage": "https://github.com/HiAi-gg/hiai-observe#readme",
+  "repository": "https://github.com/HiAi-gg/hiai-observe",
+  "license": "MIT",
+  "keywords": ["observability", "monitoring", "error-tracking", "opentelemetry", "mcp"],
+  "skills": "./skills/",
+  "mcpServers": "./codex.mcp.json",
+  "interface": {
+    "displayName": "HiAi Observe",
+    "shortDescription": "Errors, traces, AI cost, uptime and logs",
+    "longDescription": "Check errors, traces, AI cost, uptime, logs and infrastructure in your HiAi Observe instance. Set HIAI_OBSERVE_URL and HIAI_OBSERVE_API_KEY before you start Codex.",
+    "developerName": "HiAi",
+    "category": "Developer Tools",
+    "capabilities": ["Read"],
+    "websiteURL": "https://github.com/HiAi-gg/hiai-observe",
+    "defaultPrompt": [
+      "What broke in production in the last 24 hours?",
+      "Which model costs us the most this week?"
+    ]
+  }
+}

@@ -51,6 +51,28 @@ export function resolveApiKey(raw: string | undefined): { apiKey: string } | nul
 export function hasReservedRouteCredential(request: Request): boolean {
   const header = resolveApiKey(request.headers.get("authorization") ?? undefined)?.apiKey;
   const apiKey = request.headers.get("x-api-key")?.trim();
-  return (header !== undefined && isReservedRouteKey(header)) ||
-    (apiKey !== undefined && isReservedRouteKey(apiKey));
+  return (
+    (header !== undefined && isReservedRouteKey(header)) ||
+    (apiKey !== undefined && isReservedRouteKey(apiKey))
+  );
+}
+
+const SENTRY_INGEST_PATH = /^\/api\/[^/]+\/(?:store|envelope)\/?$/;
+
+/**
+ * Authorization value of a request, including the two places Sentry SDKs put
+ * the DSN key: the `X-Sentry-Auth` header and the `sentry_key` query
+ * parameter. Both count only on the ingest routes, so a key in a URL never
+ * opens the rest of the API.
+ */
+export function ingestAuthorization(request: Request): string | undefined {
+  const header = request.headers.get("authorization");
+  if (header) return header;
+  if (request.method !== "POST") return undefined;
+  const url = new URL(request.url);
+  if (!SENTRY_INGEST_PATH.test(url.pathname)) return undefined;
+  const sentry = request.headers.get("x-sentry-auth");
+  if (sentry) return sentry;
+  const key = url.searchParams.get("sentry_key");
+  return key ? `Bearer ${key}` : undefined;
 }

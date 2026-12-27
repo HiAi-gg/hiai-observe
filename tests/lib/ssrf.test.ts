@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   assertSafeHttpUrl,
   isBlockedIp,
-  SsrfError,
   isListedMonitorOrigin,
+  SsrfError,
 } from "../../src/lib/ssrf.js";
 
 describe("isBlockedIp", () => {

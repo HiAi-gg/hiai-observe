@@ -1,0 +1,17 @@
+.git
+.github
+.husky
+**/node_modules
+**/dist
+**/.svelte-kit
+frontend/build
+coverage
+docs
+tests
+plugins
+.claude-plugin
+.agents
+**/.env
+**/.env.*
+*.md
+!packages/hiai-observe/README.md

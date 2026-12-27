@@ -1,15 +1,16 @@
 <script lang="ts">
 import {
+  authedFetch,
   type ContainerStats,
   type GpuStat,
   getContainerStats,
   getGpuStats,
   getHostStats,
+  getHosts,
+  type HostInfo,
   type HostStats,
 } from "#lib/api.js";
-import { drawTimeSeriesChart } from "#lib/chart-utils.js";
 import TimeSeriesChart from "#lib/components/TimeSeriesChart.svelte";
-import { apiKey } from "#lib/stores.svelte.js";
 import { formatBytes } from "#lib/utils.js";
 
 let containers = $state<ContainerStats[]>([]);
@@ -23,9 +24,13 @@ let memHistory = $state<Array<{ time: Date; value: number }>>([]);
 let diskHistory = $state<Array<{ time: Date; value: number }>>([]);
 let containerHistory = $state<Map<string, Array<{ time: Date; value: number }>>>(new Map());
 
-let cpuCanvas = $state<HTMLCanvasElement | null>(null);
-let memCanvas = $state<HTMLCanvasElement | null>(null);
-let diskCanvas = $state<HTMLCanvasElement | null>(null);
+let hosts = $state<HostInfo[]>([]);
+let hostId = $state("local");
+
+/** Pushed hosts are stored as `<projectId>:<name>`. */
+function hostLabel(id: string) {
+  return id === "local" ? "This server" : id.replace(/^[0-9a-f-]{36}:/, "");
+}
 
 type HostHistoryRow = {
   collectedAt: string;
@@ -41,16 +46,23 @@ async function loadCurrent() {
   try {
     loading = true;
     error = null;
-    const [cResult, hResult, gResult] = await Promise.all([
-      getContainerStats(),
-      getHostStats(),
-      getGpuStats(),
+    const selected = hostId;
+    // Docker or one collector may be unavailable; the rest of the page still helps.
+    const [cResult, hResult, gResult, hostList] = await Promise.allSettled([
+      getContainerStats(selected),
+      getHostStats(selected),
+      getGpuStats(selected),
+      getHosts(),
     ]);
-    containers = cResult.containers ?? [];
-    host = hResult;
-    gpus = gResult.gpus ?? [];
-  } catch (e) {
-    error = e instanceof Error ? e.message : "Failed to load infrastructure data";
+    if (selected !== hostId) return;
+    containers = cResult.status === "fulfilled" ? (cResult.value.containers ?? []) : [];
+    host = hResult.status === "fulfilled" ? hResult.value : null;
+    gpus = gResult.status === "fulfilled" ? (gResult.value.gpus ?? []) : [];
+    if (hostList.status === "fulfilled") hosts = hostList.value.hosts ?? [];
+    const failed = [cResult, hResult].find((r) => r.status === "rejected");
+    if (failed) {
+      error = failed.reason instanceof Error ? failed.reason.message : "Failed to load host data";
+    }
   } finally {
     loading = false;
   }
@@ -59,13 +71,12 @@ async function loadCurrent() {
 async function loadHistory() {
   try {
     const from = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-    const key = apiKey.current;
-
-    const hostRes = await fetch(`/api/infrastructure/host/history?from=${from}`, {
-      headers: { Authorization: `Bearer ${key}` },
-    });
+    const hostRes = await authedFetch(
+      `/api/infrastructure/host/history?${new URLSearchParams({ from, hostId })}`,
+    );
     if (hostRes.ok) {
       const data = (await hostRes.json()) as { data: HostHistoryRow[] };
+      data.data.reverse(); // the API returns the newest first
       hostHistory = data.data.map((r: HostHistoryRow) => ({
         time: new Date(r.collectedAt),
         value: r.cpuPercent,
@@ -83,14 +94,12 @@ async function loadHistory() {
     const topContainers = [...containers].sort((a, b) => b.cpu_percent - a.cpu_percent).slice(0, 5);
     const cMap = new Map<string, Array<{ time: Date; value: number }>>();
     for (const c of topContainers) {
-      const cRes = await fetch(`/api/infrastructure/containers/${c.id}?from=${from}`, {
-        headers: { Authorization: `Bearer ${key}` },
-      });
+      const cRes = await authedFetch(`/api/infrastructure/containers/${c.id}?from=${from}`);
       if (cRes.ok) {
         const cData = (await cRes.json()) as { data: ContainerHistoryRow[] };
         cMap.set(
           c.name,
-          cData.data.map((r: ContainerHistoryRow) => ({
+          cData.data.reverse().map((r: ContainerHistoryRow) => ({
             time: new Date(r.collectedAt),
             value: r.cpuPercent,
           })),
@@ -102,42 +111,12 @@ async function loadHistory() {
 }
 
 $effect(() => {
+  hostId; // reload when another host is chosen
   loadCurrent().then(loadHistory);
   const interval = setInterval(() => {
     loadCurrent().then(loadHistory);
   }, 60_000);
   return () => clearInterval(interval);
-});
-
-$effect(() => {
-  if (!cpuCanvas || !memCanvas || !diskCanvas) return;
-  const observer = new ResizeObserver(() => {
-    if (cpuCanvas && hostHistory.length > 0) {
-      drawTimeSeriesChart(
-        cpuCanvas,
-        hostHistory.map((h) => h.value),
-        { color: "#ef4444", max: 100 },
-      );
-    }
-    if (memCanvas && memHistory.length > 0) {
-      drawTimeSeriesChart(
-        memCanvas,
-        memHistory.map((h) => h.value),
-        { color: "#3b82f6", max: 100 },
-      );
-    }
-    if (diskCanvas && diskHistory.length > 0) {
-      drawTimeSeriesChart(
-        diskCanvas,
-        diskHistory.map((h) => h.value),
-        { color: "#f59e0b", max: 100 },
-      );
-    }
-  });
-  observer.observe(cpuCanvas);
-  observer.observe(memCanvas);
-  observer.observe(diskCanvas);
-  return () => observer.disconnect();
 });
 
 function cpuColor(pct: number) {
@@ -154,7 +133,20 @@ function memoryPercent(used: number, total: number) {
 <svelte:head><title>Infrastructure | HiAi Observe</title></svelte:head>
 
 <div class="space-y-6">
-  <h1 class="text-2xl font-bold">Infrastructure</h1>
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <h1 class="text-2xl font-bold">Infrastructure</h1>
+    {#if hosts.some((h) => h.hostId !== "local")}
+      <label class="flex items-center gap-2 text-sm text-[var(--muted-foreground)]">
+        Host
+        <select bind:value={hostId} class="rounded-md border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-sm text-[var(--foreground)]">
+          <option value="local">This server</option>
+          {#each hosts.filter((h) => h.hostId !== "local") as h (h.hostId)}
+            <option value={h.hostId}>{hostLabel(h.hostId)}</option>
+          {/each}
+        </select>
+      </label>
+    {/if}
+  </div>
 
   {#if error}
     <div class="flex items-center gap-3 rounded-lg border border-[var(--destructive)]/50 bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)] px-4 py-3 text-sm text-[var(--destructive)]">
@@ -203,7 +195,7 @@ function memoryPercent(used: number, total: number) {
           <div>
             <div class="flex items-center justify-between text-sm">
               <span class="text-[var(--muted-foreground)]">Memory</span>
-              <span class="font-medium">{host.memory_used_mb} / {host.memory_total_mb} MB</span>
+              <span class="font-medium">{formatBytes(host.memory_used_mb * 1024 ** 2)}{host.memory_total_mb > 0 ? ` / ${formatBytes(host.memory_total_mb * 1024 ** 2)}` : ""}</span>
             </div>
             <div class="mt-2 h-2 overflow-hidden rounded-full bg-[var(--accent)]">
               <div class="h-full rounded-full {cpuColor(memoryPercent(host.memory_used_mb, host.memory_total_mb))}" style="width: {memoryPercent(host.memory_used_mb, host.memory_total_mb)}%"></div>
@@ -212,7 +204,7 @@ function memoryPercent(used: number, total: number) {
           <div>
             <div class="flex items-center justify-between text-sm">
               <span class="text-[var(--muted-foreground)]">Disk</span>
-              <span class="font-medium">{(host.disk_used_gb ?? 0).toFixed(1)} / {(host.disk_total_gb ?? 0).toFixed(1)} GB</span>
+              <span class="font-medium">{(host.disk_used_gb ?? 0).toFixed(1)}{host.disk_total_gb > 0 ? ` / ${host.disk_total_gb.toFixed(1)}` : ""} GB</span>
             </div>
             <div class="mt-2 h-2 overflow-hidden rounded-full bg-[var(--accent)]">
               <div class="h-full rounded-full {cpuColor(memoryPercent(host.disk_used_gb, host.disk_total_gb))}" style="width: {memoryPercent(host.disk_used_gb, host.disk_total_gb)}%"></div>
@@ -308,50 +300,28 @@ function memoryPercent(used: number, total: number) {
 
     <!-- Host time-series charts -->
     {#if hostHistory.length > 1}
-      <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4">
-          <h2 class="mb-4 text-lg font-semibold">Host Metrics (24h)</h2>
-          <div class="grid grid-cols-1 gap-6">
-            <TimeSeriesChart data={hostHistory} label="CPU %" color="var(--destructive)" unit="%" height={160} />
-            <TimeSeriesChart data={memHistory} label="Memory %" color="var(--info)" unit="%" height={160} />
-            <TimeSeriesChart data={diskHistory} label="Disk %" color="var(--warning)" unit="%" height={160} />
-          </div>
-        </div>
-
-        <div class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4">
-          <h2 class="mb-4 text-lg font-semibold">Real-time Trends (Canvas)</h2>
-          <div class="grid grid-cols-1 gap-6">
-            <div class="flex flex-col">
-              <h3 class="mb-2 text-sm font-medium text-[var(--muted-foreground)]">CPU %</h3>
-              <div class="relative h-40 rounded-lg border border-[var(--border)] bg-[var(--background)] p-2">
-                <canvas bind:this={cpuCanvas} class="h-full w-full"></canvas>
-              </div>
-            </div>
-            <div class="flex flex-col">
-              <h3 class="mb-2 text-sm font-medium text-[var(--muted-foreground)]">Memory %</h3>
-              <div class="relative h-40 rounded-lg border border-[var(--border)] bg-[var(--background)] p-2">
-                <canvas bind:this={memCanvas} class="h-full w-full"></canvas>
-              </div>
-            </div>
-            <div class="flex flex-col">
-              <h3 class="mb-2 text-sm font-medium text-[var(--muted-foreground)]">Disk %</h3>
-              <div class="relative h-40 rounded-lg border border-[var(--border)] bg-[var(--background)] p-2">
-                <canvas bind:this={diskCanvas} class="h-full w-full"></canvas>
-              </div>
-            </div>
-          </div>
+      <div class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4">
+        <h2 class="mb-4 text-lg font-semibold">Host Metrics (24h)</h2>
+        <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
+          <TimeSeriesChart data={hostHistory} label="CPU %" color="var(--destructive)" unit="%" height={180} />
+          {#if memHistory.some((p) => p.value > 0)}
+            <TimeSeriesChart data={memHistory} label="Memory %" color="var(--info)" unit="%" height={180} />
+          {/if}
+          {#if diskHistory.some((p) => p.value > 0)}
+            <TimeSeriesChart data={diskHistory} label="Disk %" color="var(--warning)" unit="%" height={180} />
+          {/if}
         </div>
       </div>
     {/if}
 
     <!-- Containers -->
     <div>
-      <h2 class="mb-3 text-lg font-semibold">Docker Containers ({containers.length})</h2>
+      <h2 class="mb-3 text-lg font-semibold">Containers ({containers.length})</h2>
       {#if containers.length === 0}
         <div class="flex flex-col items-center justify-center py-12">
           <svg class="mb-4 h-12 w-12 text-[var(--muted-foreground)] opacity-40" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" /></svg>
           <p class="text-sm font-medium text-[var(--muted-foreground)]">No containers detected</p>
-          <p class="mt-1 text-xs text-[var(--muted-foreground)]">Mount the Docker socket to enable container monitoring</p>
+          <p class="mt-1 text-xs text-[var(--muted-foreground)]">Give Observe access to Docker to see the containers of this host</p>
         </div>
       {:else}
         <div class="grid grid-cols-1 gap-4 md:grid-cols-2">

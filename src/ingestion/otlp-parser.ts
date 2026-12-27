@@ -6,6 +6,7 @@
  */
 
 import type { OTLPResource, OTLPResourceSpan } from "../api/otlp.js";
+import { anyValueToString } from "./otlp-any-value.js";
 
 // ── Internal normalized types ───────────────────────────────────────────
 
@@ -33,13 +34,7 @@ function parseAttributes(
 ): Record<string, string> {
   if (!attrs) return {};
   const out: Record<string, string> = {};
-  for (const a of attrs) {
-    const v = a.value;
-    out[a.key] =
-      (v.stringValue as string) ??
-      (v.intValue as string) ??
-      String(v.doubleValue ?? v.boolValue ?? "");
-  }
+  for (const a of attrs) out[a.key] = anyValueToString(a.value);
   return out;
 }
 
@@ -73,9 +68,11 @@ function normalizeSpanKind(kind: string | number | undefined): string {
 
 function statusCode(status?: { code?: string | number; message?: string }): string | null {
   if (!status) return null;
-  const code = status.code;
-  if (code === 2 || code === "STATUS_CODE_ERROR" || code === "Error") return "error";
-  if (code === 1 || code === "STATUS_CODE_OK" || code === "Ok") return "ok";
+  const code = String(status.code ?? "")
+    .replace(/^STATUS_CODE_/, "")
+    .toUpperCase();
+  if (code === "2" || code === "ERROR") return "error";
+  if (code === "1" || code === "OK") return "ok";
   return "unset";
 }
 
@@ -137,9 +134,11 @@ export function parseOTLPMetrics(resourceMetrics: unknown[], projectId: string):
         // Extract data points
         const sum = metric.sum as Record<string, unknown> | undefined;
         const gauge = metric.gauge as Record<string, unknown> | undefined;
-        const dataPoints = (sum?.dataPoints ?? gauge?.dataPoints ?? []) as Array<
-          Record<string, unknown>
-        >;
+        const histogram = metric.histogram as Record<string, unknown> | undefined;
+        const dataPoints = (sum?.dataPoints ??
+          gauge?.dataPoints ??
+          histogram?.dataPoints ??
+          []) as Array<Record<string, unknown>>;
 
         for (const dp of dataPoints) {
           const startTime = String(dp.startTimeUnixNano ?? "0");
@@ -156,10 +155,15 @@ export function parseOTLPMetrics(resourceMetrics: unknown[], projectId: string):
             endTimeUnixNano: endTime,
             attributes: {
               ...resourceAttrs,
+              ...parseAttributes(
+                dp.attributes as Array<{ key: string; value: Record<string, unknown> }> | undefined,
+              ),
               metric_name: name,
               metric_description: description,
               metric_unit: unit,
-              metric_value: String(dp.asInt ?? dp.asDouble ?? "0"),
+              // A histogram is stored as its sum and count; buckets are dropped.
+              metric_value: String(dp.asInt ?? dp.asDouble ?? dp.sum ?? "0"),
+              ...(dp.count === undefined ? {} : { metric_count: String(dp.count) }),
             },
             status: null,
             statusMessage: null,
@@ -231,22 +235,6 @@ export interface ParsedOtlpLogRow {
   traceId?: string;
   spanId?: string;
   raw: unknown;
-}
-
-function anyValueToString(v: unknown): string {
-  if (v === null || v === undefined) return "";
-  if (typeof v === "string") return v;
-  if (typeof v === "number" || typeof v === "boolean") return String(v);
-  if (typeof v === "object") {
-    const bag = v as Record<string, unknown>;
-    if (typeof bag.stringValue === "string") return bag.stringValue;
-    if (typeof bag.boolValue === "boolean") return String(bag.boolValue);
-    if (bag.intValue !== null && bag.intValue !== undefined) return String(bag.intValue);
-    if (typeof bag.doubleValue === "number") return String(bag.doubleValue);
-    // Nested arrays / kvlists / bytes — stringify to preserve info.
-    return JSON.stringify(bag);
-  }
-  return String(v);
 }
 
 function longNanosToDate(value: unknown): Date {

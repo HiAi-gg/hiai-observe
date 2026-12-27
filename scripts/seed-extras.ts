@@ -9,12 +9,19 @@
  * Run: bun run scripts/seed-extras.ts [project-slug]
  */
 import { randomUUID } from "node:crypto";
+import { and, eq } from "drizzle-orm";
 import { db } from "../src/store/db.js";
 import {
-  projects, incidents, releases, fingerprintRules, teamMembers,
-  maintenanceWindows, uptimeMonitors, traces, alerts,
+  alerts,
+  fingerprintRules,
+  incidents,
+  maintenanceWindows,
+  projects,
+  releases,
+  teamMembers,
+  traces,
+  uptimeMonitors,
 } from "../src/store/schema.js";
-import { and, eq } from "drizzle-orm";
 
 const slug = process.argv[2] ?? "demo";
 
@@ -32,7 +39,13 @@ function pick<T>(arr: T[]): T {
 /** Insert LLM generation spans with gen_ai.* + mastra.* attributes so the AI
  *  Cost / token-usage views have data (grouped by model, agent, and workflow). */
 async function seedLlmTraces(pid: string): Promise<number> {
-  const models = ["gpt-4o", "gpt-4o-mini", "claude-sonnet-4", "claude-3.5-haiku", "gemini-2.0-flash"];
+  const models = [
+    "claude-opus-5-6",
+    "claude-sonnet-5-6",
+    "claude-haiku-5-5",
+    "gpt-6.2-sol",
+    "gemini-3.8-flash",
+  ];
   const agents = ["researcher", "writer", "code-reviewer", "support-agent"];
   const workflows = ["content-pipeline", "code-review", "support-triage"];
   const rows = [];
@@ -57,8 +70,8 @@ async function seedLlmTraces(pid: string): Promise<number> {
       tokenUsage: { prompt, completion, total },
       attributes: {
         "gen_ai.request.model": model,
-        "gen_ai.usage.prompt_tokens": String(prompt),
-        "gen_ai.usage.completion_tokens": String(completion),
+        "gen_ai.usage.input_tokens": String(prompt),
+        "gen_ai.usage.output_tokens": String(completion),
         "gen_ai.usage.total_tokens": String(total),
         "mastra.agent": pick(agents),
         "mastra.workflow": pick(workflows),
@@ -76,21 +89,56 @@ async function main() {
     process.exit(1);
   }
   const pid = project.id;
-  const monitors = await db.select({ id: uptimeMonitors.id }).from(uptimeMonitors).where(eq(uptimeMonitors.projectId, pid));
+  const monitors = await db
+    .select({ id: uptimeMonitors.id })
+    .from(uptimeMonitors)
+    .where(eq(uptimeMonitors.projectId, pid));
   const monitorId = monitors[0]?.id ?? null;
 
   // Idempotent: only seed a table for this project if it has none yet.
-  const empty = async (table: typeof incidents | typeof releases | typeof fingerprintRules | typeof teamMembers | typeof maintenanceWindows | typeof alerts): Promise<boolean> => {
-    const rows = await db.select({ projectId: table.projectId }).from(table).where(eq(table.projectId, pid)).limit(1);
+  const empty = async (
+    table:
+      | typeof incidents
+      | typeof releases
+      | typeof fingerprintRules
+      | typeof teamMembers
+      | typeof maintenanceWindows
+      | typeof alerts,
+  ): Promise<boolean> => {
+    const rows = await db
+      .select({ projectId: table.projectId })
+      .from(table)
+      .where(eq(table.projectId, pid))
+      .limit(1);
     return rows.length === 0;
   };
   const added: string[] = [];
 
   if (await empty(incidents)) {
     await db.insert(incidents).values([
-      { projectId: pid, monitorId, title: "Elevated API latency", status: "monitoring", severity: "major", description: "p95 latency above 2s on the checkout API." },
-      { projectId: pid, monitorId, title: "Payment webhook failures", status: "investigating", severity: "critical", description: "Stripe webhooks returning 500 intermittently." },
-      { projectId: pid, title: "Search degraded", status: "resolved", severity: "minor", description: "Full-text search was slow; index rebuilt." },
+      {
+        projectId: pid,
+        monitorId,
+        title: "Elevated API latency",
+        status: "monitoring",
+        severity: "major",
+        description: "p95 latency above 2s on the checkout API.",
+      },
+      {
+        projectId: pid,
+        monitorId,
+        title: "Payment webhook failures",
+        status: "investigating",
+        severity: "critical",
+        description: "Stripe webhooks returning 500 intermittently.",
+      },
+      {
+        projectId: pid,
+        title: "Search degraded",
+        status: "resolved",
+        severity: "minor",
+        description: "Full-text search was slow; index rebuilt.",
+      },
     ]);
     added.push("incidents");
   }
@@ -99,16 +147,39 @@ async function main() {
     await db.insert(releases).values([
       { projectId: pid, version: "v1.4.0", environment: "production", deployedAt: daysFromNow(-7) },
       { projectId: pid, version: "v1.4.1", environment: "production", deployedAt: daysFromNow(-3) },
-      { projectId: pid, version: "v1.5.0-rc.1", environment: "staging", deployedAt: daysFromNow(-1) },
+      {
+        projectId: pid,
+        version: "v1.5.0-rc.1",
+        environment: "staging",
+        deployedAt: daysFromNow(-1),
+      },
     ]);
     added.push("releases");
   }
 
   if (await empty(fingerprintRules)) {
     await db.insert(fingerprintRules).values([
-      { projectId: pid, name: "Group timeouts", pattern: "ETIMEDOUT|timed out", groupBy: "message", isActive: true },
-      { projectId: pid, name: "Group DB errors", pattern: "PostgresError|ECONNREFUSED", groupBy: "type", isActive: true },
-      { projectId: pid, name: "Ignore healthchecks", pattern: "/health", groupBy: null, isActive: false },
+      {
+        projectId: pid,
+        name: "Group timeouts",
+        pattern: "ETIMEDOUT|timed out",
+        groupBy: "message",
+        isActive: true,
+      },
+      {
+        projectId: pid,
+        name: "Group DB errors",
+        pattern: "PostgresError|ECONNREFUSED",
+        groupBy: "type",
+        isActive: true,
+      },
+      {
+        projectId: pid,
+        name: "Ignore healthchecks",
+        pattern: "/health",
+        groupBy: null,
+        isActive: false,
+      },
     ]);
     added.push("fingerprint rules");
   }
@@ -118,25 +189,74 @@ async function main() {
       { projectId: pid, name: "Ada Lovelace", email: "ada@example.com", role: "admin" },
       { projectId: pid, name: "Alan Turing", email: "alan@example.com", role: "member" },
       { projectId: pid, name: "Grace Hopper", email: "grace@example.com", role: "member" },
-      { projectId: pid, name: "Katherine Johnson", email: "katherine@example.com", role: "readonly" },
+      {
+        projectId: pid,
+        name: "Katherine Johnson",
+        email: "katherine@example.com",
+        role: "readonly",
+      },
     ]);
     added.push("team members");
   }
 
   if (await empty(maintenanceWindows)) {
     await db.insert(maintenanceWindows).values([
-      { projectId: pid, name: "Database upgrade", description: "Postgres 18 minor upgrade.", startsAt: daysFromNow(2), endsAt: daysFromNow(2.05) },
-      { projectId: pid, name: "Network migration", description: "Moving to the new VPC.", startsAt: daysFromNow(-1), endsAt: daysFromNow(-0.9) },
+      {
+        projectId: pid,
+        name: "Database upgrade",
+        description: "Postgres 18 minor upgrade.",
+        startsAt: daysFromNow(2),
+        endsAt: daysFromNow(2.05),
+      },
+      {
+        projectId: pid,
+        name: "Network migration",
+        description: "Moving to the new VPC.",
+        startsAt: daysFromNow(-1),
+        endsAt: daysFromNow(-0.9),
+      },
     ]);
     added.push("maintenance windows");
   }
 
   if (await empty(alerts)) {
     await db.insert(alerts).values([
-      { projectId: pid, name: "High error rate", severity: "critical", condition: { type: "error_rate", operator: ">", threshold: 10, duration: 300 }, channels: [{ type: "telegram", target: "@oncall" }], isActive: true, cooldownSeconds: 300 },
-      { projectId: pid, name: "Endpoint down", severity: "critical", condition: { type: "uptime_down", operator: "=", threshold: 1 }, channels: [{ type: "discord", target: "https://discord.com/api/webhooks/…" }], isActive: true, cooldownSeconds: 600 },
-      { projectId: pid, name: "High CPU", severity: "warning", condition: { type: "resource_threshold", operator: ">", threshold: 85, duration: 600 }, channels: [{ type: "email", target: "ops@example.com" }], isActive: true, cooldownSeconds: 900 },
-      { projectId: pid, name: "Token budget exceeded", severity: "warning", condition: { type: "token_usage", operator: ">", threshold: 1000000 }, channels: [{ type: "telegram", target: "@oncall" }], isActive: false, cooldownSeconds: 3600 },
+      {
+        projectId: pid,
+        name: "High error rate",
+        severity: "critical",
+        condition: { type: "error_rate", operator: ">", threshold: 10, duration: 300 },
+        channels: [{ type: "telegram", target: "@oncall" }],
+        isActive: true,
+        cooldownSeconds: 300,
+      },
+      {
+        projectId: pid,
+        name: "Endpoint down",
+        severity: "critical",
+        condition: { type: "uptime_down", operator: "=", threshold: 1 },
+        channels: [{ type: "discord", target: "https://discord.com/api/webhooks/…" }],
+        isActive: true,
+        cooldownSeconds: 600,
+      },
+      {
+        projectId: pid,
+        name: "High CPU",
+        severity: "warning",
+        condition: { type: "resource_threshold", operator: ">", threshold: 85, duration: 600 },
+        channels: [{ type: "email", target: "ops@example.com" }],
+        isActive: true,
+        cooldownSeconds: 900,
+      },
+      {
+        projectId: pid,
+        name: "Token budget exceeded",
+        severity: "warning",
+        condition: { type: "token_usage", operator: ">", threshold: 1000000 },
+        channels: [{ type: "telegram", target: "@oncall" }],
+        isActive: false,
+        cooldownSeconds: 3600,
+      },
     ]);
     added.push("alerts");
   }
@@ -159,4 +279,9 @@ async function main() {
   );
 }
 
-main().then(() => process.exit(0)).catch((err) => { console.error("Failed:", err); process.exit(1); });
+main()
+  .then(() => process.exit(0))
+  .catch((err) => {
+    console.error("Failed:", err);
+    process.exit(1);
+  });

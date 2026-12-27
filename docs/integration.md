@@ -1,178 +1,152 @@
-# HiAi Observe — Integration Guide
+# Integration guide
 
-## Quick Start
+This guide shows how to send data to HiAi Observe and how to read it back from code, a shell or a coding agent.
 
-### 1. Install and configure
+The examples use a local instance at `http://localhost:8001` and the key `ho_your_key`. To start an instance, see the [quick start](../README.md#quick-start).
 
-```bash
-cd projects/hiai-observe
-bun install
-cp .env.example .env
-# Edit .env with your values
-```
+- [Projects and keys](#projects-and-keys)
+- [Sentry SDKs](#sentry-sdks)
+- [OpenTelemetry](#opentelemetry)
+- [Mastra](#mastra)
+- [Claude Code telemetry](#claude-code-telemetry)
+- [Hosts and containers](#hosts-and-containers)
+- [MCP](#mcp)
+- [Command line](#command-line)
+- [TypeScript client](#typescript-client)
+- [Troubleshooting](#troubleshooting)
 
-### 2. Start services
+## Projects and keys
 
-```bash
-# Start database and Redis
-docker compose up -d postgres redis
-
-# Run migrations (if using Drizzle Kit)
-bunx drizzle-kit push
-
-# Start HiAi Observe
-bun run dev
-```
-
-### 3. Create a project
-
-Insert a project row to get an API key:
+`HIAI_OBSERVE_API_KEY` in `.env` creates a `Default` project with that key at startup. Create a separate project for each app:
 
 ```bash
-psql -h localhost -p 5432 -U observe -d hiai_observe -c "
-INSERT INTO projects (name, slug, api_key)
-VALUES ('My App', 'my-app', 'hiai_sk_your_secret_key_here');
-"
+docker compose exec app bun dist/gen-key.js "My App"   # Docker
+bun run gen-key "My App"                               # from source
 ```
 
-### 4. Send your first event
+The command prints the key once. The server stores only its hash. You can also create projects with `POST /api/projects` and the `ADMIN_API_KEY`, or in **Settings** when you are signed in with an account.
+
+Send the key as `Authorization: Bearer ho_your_key` or `X-Api-Key: ho_your_key`. It reads and writes one project.
+
+Check that it works:
 
 ```bash
-curl -X POST http://localhost:8001/api/PROJECT_UUID/store \
-  -H "Authorization: Bearer hiai_sk_your_secret_key_here" \
-  -H "Content-Type: application/json" \
-  -d '{"message":"Hello from my app!"}'
+curl -H "Authorization: Bearer ho_your_key" http://localhost:8001/api/dashboard
 ```
 
----
+## Sentry SDKs
 
-## Mastra Integration (First-Class)
-
-HiAi Observe has native support for Mastra AI workflows, tools, and agents.
-
-### Setup
-
-```ts
-import { Mastra } from "@mastra/core";
-
-const mastra = new Mastra({
-  // ... your config
-
-  // Option 1: Direct OTLP export
-  telemetry: {
-    serviceName: "my-mastra-app",
-    export: {
-      type: "otlp",
-      endpoint: "http://localhost:8001/v1/traces",
-      headers: {
-        Authorization: "Bearer hiai_sk_your_secret_key_here",
-      },
-    },
-  },
-});
-```
-
-### What gets captured
-
-- **Workflow runs** — full step-by-step breakdown with timing
-- **Tool calls** — input, output, duration, success/failure
-- **Agent interactions** — prompt, response, model used
-- **Token usage** — prompt, completion, total tokens per step
-- **Latency** — p50/p95/p99 per workflow and per step
-
-### Viewing traces
-
-1. Open `http://localhost:8001` in your browser
-2. Navigate to **Traces** in the sidebar
-3. Filter by workflow name, agent, or time range
-4. Click a trace to see the waterfall timeline
-
----
-
-## Sentry SDK Integration (Drop-in Replacement)
-
-HiAi Observe is compatible with the Sentry SDK protocol. Switch existing projects by changing the DSN only.
-
-### Node.js / Bun
+Change the DSN. Put the key where the public key goes. SDKs require a project number at the end; Observe ignores it, because the key already names the project.
 
 ```ts
 import * as Sentry from "@sentry/node";
 
 Sentry.init({
-  dsn: "http://hiai_sk_your_secret_key_here@localhost:8001/PROJECT_UUID",
+  dsn: "http://ho_your_key@localhost:8001/1",
   environment: "production",
-  release: "1.0.0",
+  release: "shop@1.0.0",
+  tracesSampleRate: 1,
+  enableLogs: true,
 });
 ```
-
-### Python
 
 ```python
 import sentry_sdk
 
 sentry_sdk.init(
-    dsn="http://hiai_sk_your_secret_key_here@localhost:8001/PROJECT_UUID",
+    dsn="http://ho_your_key@localhost:8001/1",
     environment="production",
-    release="1.0.0",
+    release="shop@1.0.0",
+    traces_sample_rate=1.0,
 )
 ```
 
-### JavaScript (Browser)
+| Sentry data | In Observe |
+|---|---|
+| Errors and messages | Issues and events |
+| Transactions and spans | Traces |
+| Structured logs | Logs |
+| Replays, profiles, sessions, check-ins, attachments | Accepted and dropped |
+
+Events with the same exception type and the same first in-app frame form one issue. Use [fingerprint rules](api.md#fingerprint-rules-b9) to group them differently.
+
+### Browser
+
+The key in a DSN can also read the project's data, so do not put it in a browser bundle. Give the browser a placeholder DSN and send events through your backend:
 
 ```ts
+// browser
 import * as Sentry from "@sentry/browser";
 
-Sentry.init({
-  dsn: "http://hiai_sk_your_secret_key_here@localhost:8001/PROJECT_UUID",
-});
+Sentry.init({ dsn: "https://browser@example.com/1", tunnel: "/monitoring" });
 ```
 
-### What gets captured
+```ts
+// backend: any framework with Request and Response
+export async function monitoring(request: Request) {
+  const { status } = await fetch("http://localhost:8001/api/1/envelope", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${process.env.HIAI_OBSERVE_API_KEY}`,
+      "Content-Type": "application/x-sentry-envelope",
+    },
+    body: await request.arrayBuffer(),
+  });
+  return new Response(null, { status });
+}
+```
 
-- Exceptions with full stack traces
-- Breadcrumbs (navigation, console, HTTP)
-- User context
-- Tags and custom data
-- SDK info and release version
+Limit the size and rate of this route, because anyone can call it.
 
-### Issue grouping
+## OpenTelemetry
 
-Events are automatically grouped into issues by:
-1. Exception type (e.g., `TypeError`)
-2. First in-app stack frame function name
-3. First in-app stack frame filename
+Observe accepts OTLP over HTTP: `/v1/traces`, `/v1/metrics` and `/v1/logs`, as JSON or protobuf, plain or compressed (gzip, deflate, br, zstd). It does not accept OTLP over gRPC.
 
-### Switching from Sentry
+Most SDKs and auto-instrumentations read these variables:
 
-1. Create a project in HiAi Observe (see Quick Start above)
-2. Replace the DSN in your Sentry SDK config
-3. That's it — no code changes needed
+```bash
+export OTEL_SERVICE_NAME=my-app
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:8001
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer ho_your_key"
+```
 
----
+Python reads header values as URL-encoded. There, write `Authorization=Bearer%20ho_your_key`.
 
-## OpenTelemetry Integration (Generic)
-
-For any application that supports OpenTelemetry traces.
-
-### Node.js (OTLP HTTP)
+### Node.js
 
 ```ts
-import { NodeSDK } from "@opentelemetry/sdk-node";
+import { OTLPLogExporter } from "@opentelemetry/exporter-logs-otlp-http";
+import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-http";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
+import { BatchLogRecordProcessor } from "@opentelemetry/sdk-logs";
+import { PeriodicExportingMetricReader } from "@opentelemetry/sdk-metrics";
+import { NodeSDK } from "@opentelemetry/sdk-node";
+
+const headers = { Authorization: `Bearer ${process.env.HIAI_OBSERVE_API_KEY}` };
+const url = (signal: string) => `http://localhost:8001/v1/${signal}`;
 
 const sdk = new NodeSDK({
-  traceExporter: new OTLPTraceExporter({
-    url: "http://localhost:8001/v1/traces",
-    headers: {
-      Authorization: "Bearer hiai_sk_your_secret_key_here",
-    },
-  }),
+  serviceName: "my-app",
+  traceExporter: new OTLPTraceExporter({ url: url("traces"), headers }),
+  metricReaders: [
+    new PeriodicExportingMetricReader({
+      exporter: new OTLPMetricExporter({ url: url("metrics"), headers }),
+    }),
+  ],
+  logRecordProcessors: [
+    new BatchLogRecordProcessor({
+      exporter: new OTLPLogExporter({ url: url("logs"), headers }),
+    }),
+  ],
 });
 
 sdk.start();
 ```
 
-### Python (OTLP HTTP)
+`BatchLogRecordProcessor` takes an options object in current OpenTelemetry releases. Older ones take the exporter itself.
+
+### Python
 
 ```python
 from opentelemetry import trace
@@ -180,95 +154,149 @@ from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExport
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
-exporter = OTLPSpanExporter(
-    endpoint="http://localhost:8001/v1/traces",
-    headers={"Authorization": "Bearer hiai_sk_your_secret_key_here"},
-)
-
 provider = TracerProvider()
-provider.add_span_processor(BatchSpanProcessor(exporter))
+provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(
+    endpoint="http://localhost:8001/v1/traces",
+    headers={"Authorization": "Bearer ho_your_key"},
+)))
 trace.set_tracer_provider(provider)
 ```
 
-### Go (OTLP HTTP)
+### Go
 
 ```go
-import (
-    "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
-    "go.opentelemetry.io/otel/sdk/trace"
-)
-
-exporter, _ := otlptracehttp.New(ctx,
+exporter, err := otlptracehttp.New(ctx,
     otlptracehttp.WithEndpoint("localhost:8001"),
-    otlptracehttp.WithHeaders(map[string]string{
-        "Authorization": "Bearer hiai_sk_your_secret_key_here",
-    }),
     otlptracehttp.WithInsecure(),
+    otlptracehttp.WithHeaders(map[string]string{"Authorization": "Bearer ho_your_key"}),
 )
-
-tp := trace.NewTracerProvider(trace.WithBatcher(exporter))
 ```
 
-### Metrics
+### Model calls, tokens and cost
 
-Metrics are also accepted via `/v1/metrics`:
+Observe reads the [OpenTelemetry GenAI attributes](https://opentelemetry.io/docs/specs/semconv/gen-ai/) from any span, whichever library writes them:
+
+| Attribute | Example |
+|---|---|
+| `gen_ai.request.model` or `gen_ai.response.model` | `claude-opus-5-6` |
+| `gen_ai.usage.input_tokens` | `1200` |
+| `gen_ai.usage.output_tokens` | `340` |
+
+Cost comes from a built-in table of public list prices. Add or replace prices with [`MODEL_PRICING`](configuration.md#external-integrations), in USD per million tokens.
+
+A log record sent inside a span carries its trace ID. Open a trace to see its logs.
+
+## Mastra
+
+```bash
+npm install @hiai-gg/hiai-observe @mastra/core @mastra/observability
+```
 
 ```ts
-import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-http";
+import { Mastra } from "@mastra/core";
+import { Observability } from "@mastra/observability";
+import { HiaiObserveExporter } from "@hiai-gg/hiai-observe/mastra";
 
-const metricExporter = new OTLPMetricExporter({
-  url: "http://localhost:8001/v1/metrics",
-  headers: {
-    Authorization: "Bearer hiai_sk_your_secret_key_here",
-  },
+export const mastra = new Mastra({
+  observability: new Observability({
+    configs: {
+      default: {
+        serviceName: "my-app",
+        exporters: [
+          new HiaiObserveExporter({
+            endpoint: "http://localhost:8001",
+            apiKey: process.env.HIAI_OBSERVE_API_KEY,
+          }),
+        ],
+      },
+    },
+  }),
 });
 ```
 
----
+Workflow runs, steps, agents, tool calls and model calls appear under **Traces**, with separate pages for agents, workflows and models.
 
-## Environment Variables Reference
+## Claude Code telemetry
 
-| Variable | Required | Default | Description |
-|---|---|---|---|
-| `DATABASE_URL` | Yes | `postgresql://observe:observe@localhost:5433/hiai_observe` | PostgreSQL connection string |
-| `REDIS_URL` | Yes | `redis://localhost:6379` | Redis connection string |
-| `HIAI_OBSERVE_API_KEY` | No | — | Default API key for first project |
-| `PORT` | No | `8001` | HTTP server port |
-| `NODE_ENV` | No | `development` | `development` or `production` |
-| `DOCKER_SOCKET` | No | `/var/run/docker.sock` | Docker socket path for container monitoring |
-| `LOG_LEVEL` | No | `info` | Log verbosity: `debug`, `info`, `warn`, `error` |
-| `TELEGRAM_BOT_TOKEN` | No | — | Telegram bot token for alert notifications |
-| `DISCORD_WEBHOOK_URL` | No | — | Discord webhook URL for alert notifications |
-| `SMTP_HOST` | No | — | SMTP server for email alerts |
-| `SMTP_PORT` | No | `587` | SMTP port |
-| `SMTP_USER` | No | — | SMTP username |
-| `SMTP_PASS` | No | — | SMTP password |
-| `SMTP_FROM` | No | — | Sender email address |
+Claude Code can report its own sessions over OpenTelemetry:
 
----
+```bash
+export CLAUDE_CODE_ENABLE_TELEMETRY=1
+export CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1   # adds traces
+export OTEL_METRICS_EXPORTER=otlp
+export OTEL_LOGS_EXPORTER=otlp
+export OTEL_TRACES_EXPORTER=otlp
+export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:8001
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer ho_your_key"
+```
 
-## Troubleshooting
+You get model calls with tokens and duration, session cost and tool events. Claude Code includes the user's email and account identifiers, so treat this project as personal data. [Its documentation](https://code.claude.com/docs/en/monitoring-usage) lists what it sends.
 
-### Production Deployment
+## Hosts and containers
 
-For production deployment with TLS, security hardening, and operational best practices, see [production.md](production.md).
+Observe reads the containers and resources of its own host through the Docker socket. For every other host, run the agent there. It needs [Bun](https://bun.sh) and Linux:
 
-### "Invalid API key" (401/403)
+```bash
+HIAI_OBSERVE_URL=http://observe.example.com HIAI_OBSERVE_API_KEY=ho_your_key \
+  bunx -p @hiai-gg/hiai-observe hiai-observe-agent
+```
 
-1. Verify the API key exists in the `projects` table:
-   ```bash
-   psql -h localhost -p 5433 -U observe -d hiai_observe -c "SELECT id, name, api_key FROM projects;"
-   ```
-2. Verify the DSN format: `http://API_KEY@localhost:8001/PROJECT_UUID`
-3. For Sentry SDK, ensure the project UUID in the DSN path matches the `projects.id` column
+It reports CPU, memory, disk and load every 30 seconds. `HOST_ID` sets the name and `INTERVAL` the period in seconds. To send containers and GPUs too, post them yourself: see the [agent protocol](agent-protocol.md).
 
-### Model Context Protocol (MCP) Integration
+## MCP
 
-HiAi Observe includes an MCP server for AI agent integration. The MCP server exposes 9 read tools for querying observability data.
+Coding agents can query Observe through 21 read-only tools.
 
-#### Setup
+| Way | Use it when |
+|---|---|
+| HTTP, `/api/mcp` on your instance | The agent can reach the server. Nothing to install |
+| Plugin for Claude Code or Codex | You also want the skill that tells the agent when to check Observe |
+| `npx` server over stdio | The client has no HTTP transport, or you want the write tool |
 
-Add to your MCP config (typically in `~/.codex/mcp.json` or your agent's config):
+### Claude Code
+
+```bash
+claude plugin marketplace add HiAi-gg/hiai-observe
+claude plugin install hiai-observe@hiai-observe
+```
+
+Or without the plugin:
+
+```bash
+claude mcp add --transport http hiai-observe http://localhost:8001/api/mcp \
+  --header "Authorization: Bearer ho_your_key"
+```
+
+### Codex
+
+```bash
+codex plugin marketplace add HiAi-gg/hiai-observe
+codex plugin add hiai-observe@hiai-observe
+```
+
+The plugin reads `HIAI_OBSERVE_URL` and `HIAI_OBSERVE_API_KEY` from the environment that starts Codex. Or add the server to `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.hiai-observe]
+url = "http://localhost:8001/api/mcp"
+bearer_token_env_var = "HIAI_OBSERVE_API_KEY"
+```
+
+### Cursor and other clients
+
+```json
+{
+  "mcpServers": {
+    "hiai-observe": {
+      "url": "http://localhost:8001/api/mcp",
+      "headers": { "Authorization": "Bearer ho_your_key" }
+    }
+  }
+}
+```
+
+Over stdio:
 
 ```json
 {
@@ -278,100 +306,69 @@ Add to your MCP config (typically in `~/.codex/mcp.json` or your agent's config)
       "args": ["-y", "-p", "@hiai-gg/hiai-observe", "hiai-observe-mcp"],
       "env": {
         "HIAI_OBSERVE_URL": "http://localhost:8001",
-        "HIAI_OBSERVE_API_KEY": "ho_your_api_key_here"
+        "HIAI_OBSERVE_API_KEY": "ho_your_key"
       }
     }
   }
 }
 ```
 
-#### Available MCP Tools
+### Tools
 
-- `observe_dashboard` — Get dashboard metrics
-- `observe_list_issues` — List issues with filters
-- `observe_get_issue` — Get issue details
-- `observe_ai_cost` — Get AI cost analytics
-- `observe_list_traces` — List traces with filters (use filters to narrow to a specific trace; no single-trace fetch tool exists yet)
-- `observe_uptime` — Get uptime status
-- `observe_infrastructure` — Get infrastructure metrics
-- `observe_alerts` — List alert rules
-- `observe_search_logs` — Search container logs by text/level/container
-
-#### Usage Example
-
-```json
-{
-  "tool": "observe_dashboard",
-  "parameters": {}
-}
-```
-
-### CLI Usage
-
-The `@hiai-gg/hiai-observe` package includes a CLI for shell/Bash-tool agents:
-
-#### Installation
-
-```bash
-npx @hiai-gg/hiai-observe --help
-```
-
-#### Commands
-
-| Command | Description |
+| Area | Tools |
 |---|---|
-| `hiai-observe dashboard` | Show dashboard metrics |
-| `hiai-observe issues` | List issues |
-| `hiai-observe issue <id>` | Get issue details |
-| `hiai-observe ai-cost` | Show AI cost analytics |
-| `hiai-observe traces` | List traces |
-| `hiai-observe trace <id>` | Get trace details |
-| `hiai-observe uptime` | Show uptime status |
-| `hiai-observe infra` | Show infrastructure metrics |
-| `hiai-observe alerts` | List alert rules |
-| `hiai-observe health` | Check health status |
+| Overview | `observe_dashboard`, `observe_search` |
+| Errors | `observe_list_issues`, `observe_get_issue`, `observe_list_events` |
+| AI and traces | `observe_ai_cost`, `observe_list_traces`, `observe_get_trace` |
+| Logs | `observe_search_logs`, `observe_log_stats` |
+| Uptime and hosts | `observe_uptime`, `observe_infrastructure`, `observe_get_badge` |
+| Operations | `observe_alerts`, `observe_list_incidents`, `observe_get_maintenance`, `observe_list_releases`, `observe_get_notifications` |
+| Other | `observe_list_team`, `observe_list_saved_searches`, `observe_export` |
 
-#### Example Usage
+`HIAI_OBSERVE_MCP_WRITE=true` adds `observe_update_issue` to the stdio server and the plugins. It resolves, ignores or reopens an issue. The HTTP endpoint never offers it.
+
+Error messages and logs come from your apps and their users. An agent that reads them can meet text that looks like instructions. Keep the write tool off for agents that act without review.
+
+## Command line
 
 ```bash
-# Set API key and URL
-HIAI_OBSERVE_API_KEY=ho_your_key HIAI_OBSERVE_URL=http://localhost:8001 \
-  npx @hiai-gg/hiai-observe dashboard --json
+export HIAI_OBSERVE_URL=http://localhost:8001
+export HIAI_OBSERVE_API_KEY=ho_your_key
 
-# Get AI cost analytics grouped by model
-hiai-observe ai-cost --group-by model --json
+npx @hiai-gg/hiai-observe dashboard
+npx @hiai-gg/hiai-observe issues --status unresolved
+npx @hiai-gg/hiai-observe ai-cost --group-by model --json
+npx @hiai-gg/hiai-observe logs --search ECONNREFUSED --level error
 ```
 
-### "Docker unavailable" (503)
+Commands: `dashboard`, `issues`, `issue <id>`, `ai-cost`, `traces`, `trace <traceId>`, `uptime`, `logs`, `infra`, `alerts`, `health`. Add `--json` for machine-readable output and `--help` for all options.
 
-1. Check Docker socket exists: `ls -la /var/run/docker.sock`
-2. Verify Docker is running: `docker ps`
-3. If running in a container, mount the socket: `-v /var/run/docker.sock:/var/run/docker.sock`
-4. Set `DOCKER_SOCKET` env var if using a non-standard path
+## TypeScript client
 
-### No traces appearing
+```ts
+import { HiaiClient } from "@hiai-gg/hiai-observe";
 
-1. Check the OTLP endpoint URL: must be `http://localhost:8001/v1/traces` (not `/v1/trace`)
-2. Verify the API key is valid: `curl -H "Authorization: Bearer YOUR_KEY" http://localhost:8001/health`
-3. Check server logs for ingestion errors
-4. Both JSON (`application/json`) and protobuf (`application/x-protobuf`) are supported — pick whichever your SDK prefers
+const observe = new HiaiClient({
+  baseUrl: "http://localhost:8001",
+  apiKey: process.env.HIAI_OBSERVE_API_KEY,
+});
+const { data: issues } = await observe.issues.list({ status: "unresolved" });
+```
 
-### WebSocket connection drops
+For other languages, generate a client from the OpenAPI spec at `/api/openapi.json`.
 
-1. Ensure your reverse proxy (Caddy/nginx) supports WebSocket upgrade
-2. Add proxy headers: `Upgrade`, `Connection`
-3. Increase proxy timeout for long-lived connections
+## Troubleshooting
 
-### High memory usage
+**401 Unauthorized.** The key is missing or unknown. Check it with the `curl` command in [Projects and keys](#projects-and-keys).
 
-1. Check container count: `/api/infrastructure/overview`
-2. Reduce collection intervals in `src/monitoring/config.ts`
-3. Clear old logs: `DELETE /api/logs?before=...`
-4. Set up log rotation with the `DELETE /api/logs` endpoint on a cron
+**403 Forbidden.** The request names a project that the key does not belong to. Leave out `projectId`.
 
-### Database connection errors
+**No traces.** Use OTLP over HTTP, not gRPC (port 4317 will not answer). If your SDK takes a full URL, end it with `/v1/traces`. Set the exporter's log level to debug to see the response.
 
-1. Verify PostgreSQL is running: `docker compose ps`
-2. Check connection string in `.env`
-3. Ensure the database exists: `psql -h localhost -U observe -c "SELECT 1 FROM pg_database WHERE datname='hiai_observe';"`
-4. Run init script: `docker/init.sql`
+**No cost for a model.** The model is not in the price table. Add it to `MODEL_PRICING`.
+
+**Infrastructure says Docker is unavailable.** With Compose, check `docker compose ps docker-socket-proxy`. Without it, mount the socket or set `DOCKER_SOCKET`.
+
+**Live logs disconnect.** Your reverse proxy must pass WebSocket upgrades for `/ws/logs`. See [production](production.md#4-tls-and-reverse-proxy).
+
+**A monitor for an internal address fails.** Private and loopback addresses are blocked. Allow exact ones with [`OBSERVE_INTERNAL_MONITOR_ORIGINS`](configuration.md#security--auth).

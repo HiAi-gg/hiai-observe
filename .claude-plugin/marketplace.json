@@ -1,0 +1,16 @@
+{
+  "name": "hiai-observe",
+  "description": "Plugins for HiAi Observe",
+  "owner": {
+    "name": "HiAi",
+    "url": "https://github.com/HiAi-gg"
+  },
+  "plugins": [
+    {
+      "name": "hiai-observe",
+      "source": "./plugins/hiai-observe",
+      "description": "Check errors, traces, AI cost, uptime, logs and infrastructure in your HiAi Observe instance.",
+      "category": "monitoring"
+    }
+  ]
+}

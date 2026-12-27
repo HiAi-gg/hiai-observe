@@ -10,4 +10,4 @@ DATABASE_URL=postgresql://observe:observe@localhost:5432/hiai_observe ./scripts/
 
 Restore with `psql` against a matching major version (PostgreSQL 18). Redis is cache/pubsub — do not treat it as durable telemetry storage.
 
-Sourcemaps written under `./sourcemaps` (or `/app/data/sourcemaps` in a volume) are not in Postgres; back them up separately if you rely on them.
+Uploaded source maps are files in `./sourcemaps` (the `sourcemaps` volume with Compose), not in PostgreSQL. Back them up separately if you need them.

@@ -5,6 +5,7 @@ import {
   createMonitor,
   deleteMonitor,
   getChecks,
+  getLatestChecks,
   getMonitor,
   getMonitorGroups,
   getMonitors,
@@ -28,11 +29,15 @@ export const monitorsPlugin = new Elysia({ prefix: "/api/monitors" })
 
       const ids = monitors.map((m) => m.id);
       const hours = query.hours ?? 24;
-      const uptimeMap = await getUptimePercentages(ids, hours);
+      const [uptimeMap, latest] = await Promise.all([
+        getUptimePercentages(ids, hours),
+        getLatestChecks(ids),
+      ]);
 
       const withUptime = monitors.map((m) => ({
         ...m,
         uptime24h: uptimeMap.get(m.id) ?? 100,
+        latestCheck: latest.get(m.id) ?? null,
       }));
 
       return { monitors: withUptime };

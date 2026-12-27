@@ -42,8 +42,8 @@ import {
   getStorage,
   getTeamMembers,
   getTrace,
-  logTraceReference,
   getTraces,
+  logTraceReference,
   rotateApiKey,
   searchAll,
   testAlert,
@@ -264,8 +264,8 @@ describe("API client", () => {
       await getTraces({ workflow: "my-workflow", agent: "coder", limit: 10 });
 
       const url = fetchSpy.mock.calls[0]![0] as string;
-      expect(url).toContain("workflow=my-workflow");
-      expect(url).toContain("agent=coder");
+      expect(url).toContain("workflowName=my-workflow");
+      expect(url).toContain("agentName=coder");
       expect(url).toContain("limit=10");
       expect(url).toContain("projectId=p1");
     });

@@ -6,38 +6,26 @@ Thank you for your interest in contributing to HiAi Observe! This document provi
 
 ### Prerequisites
 
-- [Bun](https://bun.sh/) 1.3.14+
-- [Docker](https://www.docker.com/) and Docker Compose
-- [PostgreSQL](https://www.postgresql.org/) 18+ (or use Docker)
-- [Redis](https://redis.io/) 8+ (or use Docker)
+- [Bun](https://bun.sh/) 1.4 or newer
+- PostgreSQL 18 and Redis 8, installed or in Docker
 
 ### Setup
 
 ```bash
-# Clone the repository
-git clone https://github.com/your-org/hiai-observe.git
+git clone https://github.com/HiAi-gg/hiai-observe.git
 cd hiai-observe
-
-# Install dependencies
 bun install
 
-# Start infrastructure
-docker compose up -d postgres redis
+docker run -d --name observe-pg -p 127.0.0.1:5432:5432 \
+  -e POSTGRES_USER=observe -e POSTGRES_PASSWORD=observe -e POSTGRES_DB=hiai_observe postgres:18-alpine
+docker run -d --name observe-redis -p 127.0.0.1:6379:6379 redis:8-alpine
 
-# Configure environment
 cp .env.example .env
-
-# Run migrations
-bunx drizzle-kit push
-
-# Seed demo data (optional)
-bun run seed
-
-# Start development server
+bun run scripts/migrate.ts
 bun run dev
 ```
 
-The API will be available at `http://localhost:8001`.
+The API runs at `http://localhost:8001`. `bun run seed` fills a development database with demo data; it deletes what is there.
 
 ### Frontend Development
 
@@ -64,7 +52,7 @@ The frontend dev server will proxy API requests to `localhost:8001`.
 
 ## Project Structure
 
-See [README.md](README.md#project-structure) for the full project structure overview.
+[AGENTS.md](AGENTS.md) lists the main directories and the rules of the codebase.
 
 ### Key Directories
 
@@ -76,7 +64,7 @@ See [README.md](README.md#project-structure) for the full project structure over
 - `frontend/src/routes/` — SvelteKit pages
 - `frontend/src/lib/` — Shared frontend utilities
 - `tests/` — Test files (mirrors src/ structure)
-- `packages/mastra-exporter/` — Standalone npm package
+- `packages/hiai-observe/` — npm package: client, CLI, MCP server, Mastra exporter, host agent
 
 ## Code Guidelines
 
@@ -144,7 +132,7 @@ chore: update dependencies
 
 1. Create a feature branch from `main`
 2. Make your changes
-3. Run `bun run typecheck` and `bun run test`
+3. Run `bun run typecheck`, `bun run lint`, `bun run format:check` and `bun run test`
 4. Push and create a PR
 5. Ensure CI passes
 6. Request review
@@ -158,7 +146,6 @@ Key decisions are documented in the codebase:
 - **OpenTelemetry native** — standard protocol for trace ingestion
 - **PostgreSQL for everything** — no ClickHouse/TimescaleDB for MVP
 - **Redis for real-time** — pub/sub, caching, rate limiting
-- **No Playwright** — browser automation uses agent-browser only
 
 ## Reporting Issues
 

@@ -75,7 +75,7 @@ const mockWorkflowList = {
 
 const mockTokenUsage = [
   {
-    model: "gpt-4o-mini",
+    model: "gpt-6-luna",
     promptTokens: 100,
     completionTokens: 50,
     totalTokens: 150,
@@ -85,7 +85,7 @@ const mockTokenUsage = [
 
 const mockLatency = [
   {
-    model: "gpt-4o-mini",
+    model: "gpt-6-luna",
     p50: 200,
     p95: 800,
     p99: 1200,
@@ -150,7 +150,9 @@ vi.mock("../../src/lib/config.js", async (importOriginal) => {
     ...actual,
     config: {
       ...actual.config,
-      get OBSERVE_TRACE_READ_GRANTS() { return traceGrantFixture.value; },
+      get OBSERVE_TRACE_READ_GRANTS() {
+        return traceGrantFixture.value;
+      },
     },
   };
 });
@@ -209,9 +211,11 @@ describe("dedicated trace metadata credential", () => {
 
   it("counts only the exact authorized trace and emits no span contents", async () => {
     countTraceSpansMock.mockResolvedValue(2);
-    const res = await appWithAuth().handle(new Request(`http://localhost/api/traces/?${exactQuery}`, {
-      headers: { authorization },
-    }));
+    const res = await appWithAuth().handle(
+      new Request(`http://localhost/api/traces/?${exactQuery}`, {
+        headers: { authorization },
+      }),
+    );
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ data: [{ traceId }], total: 2, limit: 1, offset: 0 });
     expect(countTraceSpansMock).toHaveBeenCalledTimes(1);
@@ -222,9 +226,11 @@ describe("dedicated trace metadata credential", () => {
 
   it("returns an empty result for a trace absent in the granted project", async () => {
     countTraceSpansMock.mockResolvedValue(0);
-    const res = await appWithAuth().handle(new Request(`http://localhost/api/traces/?${exactQuery}`, {
-      headers: { authorization },
-    }));
+    const res = await appWithAuth().handle(
+      new Request(`http://localhost/api/traces/?${exactQuery}`, {
+        headers: { authorization },
+      }),
+    );
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ data: [], total: 0, limit: 1, offset: 0 });
   });
@@ -239,7 +245,9 @@ describe("dedicated trace metadata credential", () => {
       [{ authorization }, exactQuery, []],
     ] as const) {
       traceGrantFixture.value = JSON.stringify(grants);
-      const res = await app.handle(new Request(`http://localhost/api/traces/?${query}`, { headers }));
+      const res = await app.handle(
+        new Request(`http://localhost/api/traces/?${query}`, { headers }),
+      );
       expect(res.status).toBe(403);
       expect(await res.json()).toEqual({ error: "Trace read access denied" });
     }
@@ -254,14 +262,18 @@ describe("dedicated trace metadata credential", () => {
       `${exactQuery}&tenantId=foreign`,
       `${exactQuery}&workflowName=example`,
     ]) {
-      const res = await app.handle(new Request(`http://localhost/api/traces/?${query}`, {
-        headers: { authorization },
-      }));
+      const res = await app.handle(
+        new Request(`http://localhost/api/traces/?${query}`, {
+          headers: { authorization },
+        }),
+      );
       expect(res.status).toBe(400);
     }
-    const detail = await app.handle(new Request(`http://localhost/api/traces/${traceId}`, {
-      headers: { authorization },
-    }));
+    const detail = await app.handle(
+      new Request(`http://localhost/api/traces/${traceId}`, {
+        headers: { authorization },
+      }),
+    );
     expect(detail.status).toBe(401);
     expect(countTraceSpansMock).not.toHaveBeenCalled();
     expect(getTraceDetailMock).not.toHaveBeenCalled();
@@ -404,7 +416,7 @@ describe("GET /api/traces/stats", () => {
     const body = await res.json();
 
     expect(body.tokenUsage).toHaveLength(1);
-    expect(body.tokenUsage[0].model).toBe("gpt-4o-mini");
+    expect(body.tokenUsage[0].model).toBe("gpt-6-luna");
     expect(body.tokenUsage[0].totalTokens).toBe(150);
     expect(body.latency).toHaveLength(1);
     expect(body.latency[0].p95).toBe(800);
@@ -416,12 +428,12 @@ describe("GET /api/traces/stats", () => {
     );
   });
 
-  it("returns 422 when projectId is missing", async () => {
+  it("covers every project when an admin names none", async () => {
     const res = await tracesRoutes.handle(new Request("http://localhost/api/traces/stats"));
-    // Elysia's schema validator returns 422 (Unprocessable Entity) for
-    // missing required fields — the handler's explicit 400 check is dead
-    // code under strict validation.
-    expect(res.status).toBe(422);
+    expect(res.status).toBe(200);
+    expect(getTokenUsageMock).toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: undefined }),
+    );
   });
 });
 

@@ -63,7 +63,7 @@ Data enters HiAi Observe through three paths:
   - Payload parsed by `sentry-parser.ts`
   - Events grouped by `grouper.ts` (fingerprint-based)
 
-- **OpenTelemetry** → `POST /v1/traces` or `/v1/metrics`
+- **OpenTelemetry** → `POST /v1/traces`, `/v1/metrics` or `/v1/logs`
   - OTLP JSON or protobuf (`application/x-protobuf`)
   - Parsed by `otlp-parser.ts` (JSON) / `otlp-proto.ts` (binary)
   - Spans stored directly in `traces` table
@@ -79,7 +79,7 @@ After ingestion, data goes through processing:
 - **Event Parser** (`sentry-parser.ts`) — extracts exception type, message, stack trace, breadcrumbs, user context, tags
 - **Grouper** (`grouper.ts`) — fingerprints events by exception type + first in-app frame; creates or updates issues
 - **Trace Parser** (`trace-parser.ts`) — identifies Mastra spans, builds span trees, extracts token usage
-- **Token Aggregator** (`token-aggregator.ts`) — calculates costs per model (GPT-4, Claude, Gemini, etc.)
+- **Token Aggregator** (`token-aggregator.ts`) — calculates costs per model from public list prices, overridable with `MODEL_PRICING`
 - **Latency Analyzer** (`latency-analyzer.ts`) — computes p50/p95/p99 per workflow step
 - **Rules Engine** (`rules-engine.ts`) — evaluates alert conditions against current data
 
@@ -122,7 +122,7 @@ After ingestion, data goes through processing:
 
 ### 4. API
 
-The Elysia API layer exposes 50+ endpoints organized into 32 plugins:
+The Elysia API layer. `GET /api/openapi.json` lists every route:
 
 | Plugin | Prefix | Endpoints |
 |---|---|---|
@@ -150,6 +150,7 @@ The Elysia API layer exposes 50+ endpoints organized into 32 plugins:
 | `searchRoutes` | `/api/search` | Cross-resource search |
 | `savedSearchesPlugin` | `/api/saved-searches` | Saved search CRUD |
 | `commentsRoutes` | `/api/issues/:id/comments` | Issue comments |
+| `mcpRoutes` | `/api/mcp` | Read-only MCP server for AI agents |
 | `badgesRoutes` | `/api/badges` | Public status badges |
 | `subscribersRoutes` | `/api/status-subscribers` | Status page email subscribers |
 | `fingerprintRulesPlugin` | `/api/fingerprint-rules` | Custom fingerprinting rules |
@@ -157,11 +158,10 @@ The Elysia API layer exposes 50+ endpoints organized into 32 plugins:
 | `adminBridgeRoutes` | `/api/admin-bridge` | Cross-tenant admin operations |
 | `embedRoutes` | `/api/embed` | Embeddable views for dashboard integration |
 | `tenantHealthRoutes` | `/api/tenant/:tenantId/health` | Cross-project health aggregate |
-| `releaseRoutes` | `/api/releases` | Release tracking + health |
 
 ### 5. Frontend
 
-SvelteKit frontend with 9 pages:
+SvelteKit frontend. Main pages:
 
 | Page | Route | Purpose |
 |---|---|---|
@@ -228,7 +228,7 @@ alerts          (1) ──► (N) alert_history
 - `id` UUID PK
 - `name` TEXT — display name
 - `slug` TEXT UNIQUE — URL-safe identifier for status pages
-- `api_key` TEXT UNIQUE — authentication key
+- `api_key` TEXT UNIQUE — hash of the project key
 - `created_at` TIMESTAMPTZ
 - `updated_at` TIMESTAMPTZ
 

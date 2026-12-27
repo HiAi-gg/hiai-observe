@@ -18,8 +18,12 @@ import { redis } from "../store/redis.js";
 
 const hostStatsSchema = t.Object({
   cpu: t.Number(),
+  /** MB in use, and optionally the MB installed. */
   memory: t.Number(),
+  memoryTotal: t.Optional(t.Number()),
+  /** GB in use, and optionally the size in GB. */
   disk: t.Number(),
+  diskTotal: t.Optional(t.Number()),
   load: t.Array(t.Number()),
   network: t.Object({ rx: t.Number(), tx: t.Number() }),
   // Per-core CPU usage (percent per logical core). Optional — older agents
@@ -193,12 +197,12 @@ export const agentIngestPlugin = new Elysia({ prefix: "/api/agent" }).post(
           cpu_percent: hs.cpu,
           cpu_cores: hs.cores?.map((percent, core) => ({ core, percent })) ?? [],
           memory_used_mb: hs.memory,
-          memory_total_mb: 0,
-          memory_available_mb: 0,
+          memory_total_mb: hs.memoryTotal ?? 0,
+          memory_available_mb: hs.memoryTotal ? Math.max(0, hs.memoryTotal - hs.memory) : 0,
           swap_used_mb: 0,
           swap_total_mb: 0,
           disk_used_gb: hs.disk,
-          disk_total_gb: 0,
+          disk_total_gb: hs.diskTotal ?? 0,
           disks: [],
           load_avg_1m: hs.load[0] ?? 0,
           load_avg_5m: hs.load[1] ?? 0,

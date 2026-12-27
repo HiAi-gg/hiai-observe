@@ -1,10 +1,10 @@
 <script lang="ts">
-import { getProjects, getTraces, type Trace } from "#lib/api.js";
+import { getTokenUsage, getTraces, type TokenUsage, type Trace } from "#lib/api.js";
 import BarChart from "#lib/components/BarChart.svelte";
 import { formatDuration, timeAgo } from "#lib/utils.js";
 
 let traces = $state<Trace[]>([]);
-let total = $state(0);
+let usage = $state<TokenUsage[]>([]);
 let loading = $state(true);
 let error = $state<string | null>(null);
 let timeRange = $state("24h");
@@ -35,9 +35,11 @@ async function load(silent = false) {
   try {
     if (!silent) loading = true;
     error = null;
-    const result = await getTraces({ limit: 200, from: getTimeFrom() } as any);
-    traces = result.traces || [];
-    total = result.total;
+    const from = getTimeFrom();
+    [{ traces }, usage] = await Promise.all([
+      getTraces({ limit: 200, from }),
+      getTokenUsage("agent", from),
+    ]);
   } catch (e) {
     error = e instanceof Error ? e.message : "Failed to load";
   } finally {
@@ -67,19 +69,18 @@ interface AgentRow {
 const agentData = $derived.by(() => {
   const map = new Map<
     string,
-    { traces: number; tokens: number; latencies: number[]; successes: number; lastActive: string }
+    { traces: number; latencies: number[]; successes: number; lastActive: string }
   >();
   for (const t of traces) {
-    const name = t.agent || t.workflow || t.name || "unknown";
+    const name = t.agent;
+    if (!name) continue;
     const entry = map.get(name) || {
       traces: 0,
-      tokens: 0,
       latencies: [],
       successes: 0,
       lastActive: t.start_time,
     };
     entry.traces++;
-    entry.tokens += t.tokens_used || 0;
     entry.latencies.push(t.duration_ms || 0);
     if (t.status === "ok") entry.successes++;
     if (t.start_time > entry.lastActive) entry.lastActive = t.start_time;
@@ -90,7 +91,7 @@ const agentData = $derived.by(() => {
     rows.push({
       name,
       traces: v.traces,
-      totalTokens: v.tokens,
+      totalTokens: usage.find((u) => u.groupKey === name)?.totalTokens ?? 0,
       avgLatency:
         v.latencies.length > 0
           ? Math.round(v.latencies.reduce((a, b) => a + b, 0) / v.latencies.length)
@@ -123,7 +124,7 @@ function rateColor(rate: number): string {
   <div class="flex items-end justify-between">
     <div>
       <h1 class="text-2xl font-bold text-[var(--foreground)]">Agent Analytics</h1>
-      <p class="mt-1 text-sm text-[var(--muted-foreground)]">{total} traces across {agentData.length} agents</p>
+      <p class="mt-1 text-sm text-[var(--muted-foreground)]">{agentData.length} agents in the latest {traces.length} spans</p>
     </div>
     <div class="flex gap-1">
       {#each ["1h", "6h", "24h", "7d", "30d"] as range (range)}
@@ -160,7 +161,7 @@ function rateColor(rate: number): string {
         <thead class="border-b border-[var(--border)] bg-[var(--accent)]/50">
           <tr>
             <th class="px-4 py-3 text-xs font-medium uppercase tracking-wider text-[var(--muted-foreground)]">Agent</th>
-            <th class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-[var(--muted-foreground)]">Traces</th>
+            <th class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-[var(--muted-foreground)]">Spans</th>
             <th class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-[var(--muted-foreground)]">Total Tokens</th>
             <th class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-[var(--muted-foreground)]">Avg Latency</th>
             <th class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-[var(--muted-foreground)]">Success Rate</th>

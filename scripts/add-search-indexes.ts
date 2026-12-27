@@ -5,8 +5,8 @@
  * Requires PostgreSQL with pg_trgm extension support.
  */
 
-import { db } from "../src/store/db.js";
 import { sql } from "drizzle-orm";
+import { db } from "../src/store/db.js";
 
 async function addSearchIndexes() {
   console.log("Adding search indexes...\n");
@@ -31,7 +31,9 @@ async function addSearchIndexes() {
   }
 
   try {
-    await db.execute(sql`CREATE INDEX IF NOT EXISTS logs_search_vector_idx ON logs USING gin (search_vector)`);
+    await db.execute(
+      sql`CREATE INDEX IF NOT EXISTS logs_search_vector_idx ON logs USING gin (search_vector)`,
+    );
     console.log("  logs_search_vector_idx created");
   } catch (err) {
     console.log("  logs_search_vector_idx:", (err as Error).message);
@@ -39,7 +41,9 @@ async function addSearchIndexes() {
 
   // Trigram index on logs.message for ILIKE fallback
   try {
-    await db.execute(sql`CREATE INDEX CONCURRENTLY IF NOT EXISTS logs_message_trgm_idx ON logs USING gin (message gin_trgm_ops)`);
+    await db.execute(
+      sql`CREATE INDEX CONCURRENTLY IF NOT EXISTS logs_message_trgm_idx ON logs USING gin (message gin_trgm_ops)`,
+    );
     console.log("  logs_message_trgm_idx created");
   } catch (err) {
     console.log("  logs_message_trgm_idx:", (err as Error).message);
@@ -47,7 +51,9 @@ async function addSearchIndexes() {
 
   // Trigram index on events.stack_trace
   try {
-    await db.execute(sql`CREATE INDEX CONCURRENTLY IF NOT EXISTS events_stack_trace_trgm_idx ON events USING gin (stack_trace gin_trgm_ops)`);
+    await db.execute(
+      sql`CREATE INDEX CONCURRENTLY IF NOT EXISTS events_stack_trace_trgm_idx ON events USING gin (stack_trace gin_trgm_ops)`,
+    );
     console.log("  events_stack_trace_trgm_idx created");
   } catch (err) {
     console.log("  events_stack_trace_trgm_idx:", (err as Error).message);

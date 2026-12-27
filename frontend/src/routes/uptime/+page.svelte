@@ -252,7 +252,7 @@ function sparklinePath(data: number[]): string {
         {#each periods as period (period.label)}
           <button type="button"
             onclick={() => { selectedPeriod = period.label; }}
-            class="rounded-md px-3 py-1.5 text-xs font-medium transition-colors {selectedPeriod === period.label ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)] hover:text-[var(--muted-foreground)]'}"
+            class="rounded-md px-3 py-1.5 text-xs font-medium transition-colors {selectedPeriod === period.label ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'}"
           >{period.label}</button>
         {/each}
       </div>
@@ -374,19 +374,19 @@ function sparklinePath(data: number[]): string {
 
         <form onsubmit={(e) => { e.preventDefault(); handleAddMonitor(); }} class="space-y-4">
           <div>
-            <label class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">Name</label>
-            <input type="text" bind:value={newName} required placeholder="My Service" class="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none" />
+            <label for="field-new-name" class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">Name</label>
+            <input id="field-new-name" type="text" bind:value={newName} required placeholder="My Service" class="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none" />
           </div>
 
           <div>
-            <label class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">URL / Endpoint</label>
-            <input type="url" bind:value={newUrl} required placeholder="https://example.com" class="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none" />
+            <label for="field-new-url" class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">URL / Endpoint</label>
+            <input id="field-new-url" type="url" bind:value={newUrl} required placeholder="https://example.com" class="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none" />
           </div>
 
           <div class="grid grid-cols-2 gap-4">
             <div>
-              <label class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">Type</label>
-              <select bind:value={newType} class="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none">
+              <label for="field-new-type" class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">Type</label>
+              <select id="field-new-type" bind:value={newType} class="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none">
                 <option value="http">HTTP</option>
                 <option value="tcp">TCP</option>
                 <option value="dns">DNS</option>
@@ -394,22 +394,22 @@ function sparklinePath(data: number[]): string {
               </select>
             </div>
             <div>
-              <label class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">Interval (seconds)</label>
-              <input type="number" bind:value={newInterval} min="10" required class="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none" />
+              <label for="field-new-interval" class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">Interval (seconds)</label>
+              <input id="field-new-interval" type="number" bind:value={newInterval} min="10" required class="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none" />
             </div>
           </div>
 
           <div>
-            <label class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">Group (Optional)</label>
-            <input type="text" bind:value={newGroup} placeholder="Production" class="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none" />
+            <label for="field-new-group" class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">Group (Optional)</label>
+            <input id="field-new-group" type="text" bind:value={newGroup} placeholder="Production" class="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none" />
           </div>
 
           {#if newType === "http"}
             <div class="border-t border-[var(--border)] pt-4 space-y-4">
               <div class="grid grid-cols-2 gap-4">
                 <div>
-                  <label class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">HTTP Method</label>
-                  <select bind:value={newMethod} class="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none">
+                  <label for="field-new-method" class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">HTTP Method</label>
+                  <select id="field-new-method" bind:value={newMethod} class="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none">
                     <option value="GET">GET</option>
                     <option value="POST">POST</option>
                     <option value="PUT">PUT</option>
@@ -417,24 +417,24 @@ function sparklinePath(data: number[]): string {
                   </select>
                 </div>
                 <div>
-                  <label class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">Max Redirects</label>
-                  <input type="number" bind:value={newMaxRedirects} min="0" max="20" class="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none" />
+                  <label for="field-new-max-redirects" class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">Max Redirects</label>
+                  <input id="field-new-max-redirects" type="number" bind:value={newMaxRedirects} min="0" max="20" class="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none" />
                 </div>
               </div>
 
               <div>
-                <label class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">Headers (JSON, Optional)</label>
-                <textarea bind:value={newHeaders} placeholder="Example: Key: value" rows="2" class="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm font-mono focus:border-[var(--primary)] focus:outline-none"></textarea>
+                <label for="field-new-headers" class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">Headers (JSON, Optional)</label>
+                <textarea id="field-new-headers" bind:value={newHeaders} placeholder="Example: Key: value" rows="2" class="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm font-mono focus:border-[var(--primary)] focus:outline-none"></textarea>
               </div>
 
               <div class="grid grid-cols-2 gap-4">
                 <div>
-                  <label class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">Expected Keyword</label>
-                  <input type="text" bind:value={newKeyword} placeholder="success" class="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none" />
+                  <label for="field-new-keyword" class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">Expected Keyword</label>
+                  <input id="field-new-keyword" type="text" bind:value={newKeyword} placeholder="success" class="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none" />
                 </div>
                 <div>
-                  <label class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">Excluded Keyword</label>
-                  <input type="text" bind:value={newKeywordNot} placeholder="error" class="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none" />
+                  <label for="field-new-keyword-not" class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">Excluded Keyword</label>
+                  <input id="field-new-keyword-not" type="text" bind:value={newKeywordNot} placeholder="error" class="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none" />
                 </div>
               </div>
 
@@ -449,8 +449,8 @@ function sparklinePath(data: number[]): string {
             <div class="border-t border-[var(--border)] pt-4 space-y-4">
               <div class="grid grid-cols-2 gap-4">
                 <div>
-                  <label class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">DNS Record Type</label>
-                  <select bind:value={newDnsRecordType} class="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none">
+                  <label for="field-new-dns-record-type" class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">DNS Record Type</label>
+                  <select id="field-new-dns-record-type" bind:value={newDnsRecordType} class="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none">
                     <option value="A">A</option>
                     <option value="AAAA">AAAA</option>
                     <option value="CNAME">CNAME</option>
@@ -460,13 +460,13 @@ function sparklinePath(data: number[]): string {
                   </select>
                 </div>
                 <div>
-                  <label class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">Expected Value</label>
-                  <input type="text" bind:value={newDnsExpectedValue} placeholder="1.2.3.4" class="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none" />
+                  <label for="field-new-dns-expected-value" class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">Expected Value</label>
+                  <input id="field-new-dns-expected-value" type="text" bind:value={newDnsExpectedValue} placeholder="1.2.3.4" class="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none" />
                 </div>
               </div>
               <div>
-                <label class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">Custom Resolver (Optional)</label>
-                <input type="text" bind:value={newDnsResolver} placeholder="8.8.8.8" class="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none" />
+                <label for="field-new-dns-resolver" class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">Custom Resolver (Optional)</label>
+                <input id="field-new-dns-resolver" type="text" bind:value={newDnsResolver} placeholder="8.8.8.8" class="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none" />
               </div>
             </div>
           {/if}

@@ -283,7 +283,7 @@ describe.skipIf(SKIP)("OTLP Integration", () => {
                   endTimeUnixNano: "1700000025000000000",
                   attributes: [
                     { key: "mastra.agent", value: { stringValue: "research-agent" } },
-                    { key: "gen_ai.request.model", value: { stringValue: "gpt-4o" } },
+                    { key: "gen_ai.request.model", value: { stringValue: "gpt-6.2-sol" } },
                     { key: "gen_ai.usage.prompt_tokens", value: { intValue: "1500" } },
                     { key: "gen_ai.usage.completion_tokens", value: { intValue: "800" } },
                     { key: "gen_ai.usage.total_tokens", value: { intValue: "2300" } },
@@ -318,7 +318,7 @@ describe.skipIf(SKIP)("OTLP Integration", () => {
 
     const attrs = stored[0].attributes as Record<string, unknown>;
     expect(attrs?.["mastra.agent"]).toBe("research-agent");
-    expect(attrs?.["gen_ai.request.model"]).toBe("gpt-4o");
+    expect(attrs?.["gen_ai.request.model"]).toBe("gpt-6.2-sol");
     expect(attrs?.["gen_ai.usage.prompt_tokens"]).toBe("1500");
     expect(attrs?.["gen_ai.usage.completion_tokens"]).toBe("800");
     expect(attrs?.["gen_ai.usage.total_tokens"]).toBe("2300");

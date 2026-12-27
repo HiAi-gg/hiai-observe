@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Elysia, t } from "elysia";
+import { logger } from "../lib/logger.js";
 import { applyScope, assertResourceProject, isScope } from "../lib/project-scope.js";
 
 const MAX_SOURCEMAP_BYTES = 10 * 1024 * 1024;
@@ -21,7 +22,7 @@ export const sourcemapsRoutes = new Elysia({ prefix: "/api/sourcemaps" })
   // Upload source map for a release
   .post(
     "/:projectId",
-    async ({ params, request, set }) => {
+    async ({ params, body, request, set }) => {
       try {
         const scope = await applyScope({
           request,
@@ -37,18 +38,7 @@ export const sourcemapsRoutes = new Elysia({ prefix: "/api/sourcemaps" })
         const dir = projectDir(params.projectId);
         await ensureDir(dir);
 
-        const formData = await request.formData();
-        const file = formData.get("file");
-        const release = formData.get("release") as string | null;
-
-        if (!file || !(file instanceof File)) {
-          set.status = 400;
-          return { error: "Missing 'file' in form data" };
-        }
-        if (!release) {
-          set.status = 400;
-          return { error: "Missing 'release' in form data" };
-        }
+        const { file, release } = body;
         if (file.size > MAX_SOURCEMAP_BYTES) {
           set.status = 413;
           return { error: "Payload too large", detail: "Max size: 10MB" };
@@ -60,13 +50,15 @@ export const sourcemapsRoutes = new Elysia({ prefix: "/api/sourcemaps" })
         await writeFile(filePath, buffer);
 
         return { uploaded: true, projectId: params.projectId, release, size: buffer.length };
-      } catch (_err) {
+      } catch (err) {
+        logger.error("Source map upload failed", { error: String(err) });
         set.status = 500;
         return { error: "Upload failed" };
       }
     },
     {
       params: t.Object({ projectId: t.String({ format: "uuid" }) }),
+      body: t.Object({ file: t.File(), release: t.String({ minLength: 1, maxLength: 200 }) }),
     },
   )
 

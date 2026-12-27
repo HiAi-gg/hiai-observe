@@ -1,6 +1,6 @@
 # Auth bridge (observe side)
 
-HiAi Observe does **not** implement Better Auth, SSO, or user sessions.
+This page is for applications that embed Observe and sign in their own users. For the optional accounts of the Observe dashboard, see [configuration.md](configuration.md#security--auth).
 
 Host applications (`hiai-admin`, `hiai-dashboard`) authenticate their own users, then call observe with a **project API key** or the instance **`ADMIN_API_KEY`**.
 

@@ -129,11 +129,13 @@ chore: update dependencies
 
 ### Pull Requests
 
+To take an issue, leave a comment there. We assign it to you so that nobody does the same work twice.
+
 1. Create a feature branch from `main`
 2. Make your changes
 3. Run `bun run typecheck`, `bun run lint`, `bun run format:check` and `bun run test`
 4. Push and create a PR
-5. Ensure CI passes
+5. Ensure CI passes (for a first contribution, a maintainer starts it)
 6. Request review
 
 ## Architecture Decisions
@@ -159,3 +161,5 @@ When reporting bugs, please include:
 ## License
 
 By contributing, you agree that your contributions will be licensed under the [MIT License](LICENSE).
+
+Contributions are voluntary and unpaid. An issue, a label or an assignment is not an offer of work or payment, and we may decline a pull request. Submit only work that you have the right to share.

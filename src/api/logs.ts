@@ -8,6 +8,7 @@ import {
   clearLogs,
   getLogContainers,
   getLogVolume,
+  normalizeLogLevel,
   searchLogs,
   searchLogsFuzzy,
   searchLogsRegex,
@@ -18,6 +19,15 @@ function logScopeFilter(scope: { projectId: string | undefined; admin: boolean }
   if (scope.projectId) return eq(logs.projectId, scope.projectId);
   if (scope.admin) return undefined;
   return sql`false`;
+}
+
+function countByLevel(rows: Array<{ level: string | null; count: number }>) {
+  const totals: Record<string, number> = {};
+  for (const row of rows) {
+    const level = normalizeLogLevel(row.level) ?? "unknown";
+    totals[level] = (totals[level] ?? 0) + row.count;
+  }
+  return totals;
 }
 
 export const logsPlugin = new Elysia({ prefix: "/api/logs" })
@@ -34,14 +44,14 @@ export const logsPlugin = new Elysia({ prefix: "/api/logs" })
       ? and(gte(logs.timestamp, since24h), projectFilter)
       : gte(logs.timestamp, since24h);
     const [totalResult, byLevel, byContainer, byHour] = await Promise.all([
-      db.select({ count: sql<number>`count(*)` }).from(logs).where(window),
+      db.select({ count: sql<number>`count(*)::int` }).from(logs).where(window),
       db
-        .select({ level: logs.level, count: sql<number>`count(*)` })
+        .select({ level: logs.level, count: sql<number>`count(*)::int` })
         .from(logs)
         .where(window)
         .groupBy(logs.level),
       db
-        .select({ container: logs.containerName, count: sql<number>`count(*)` })
+        .select({ container: logs.containerName, count: sql<number>`count(*)::int` })
         .from(logs)
         .where(window)
         .groupBy(logs.containerName)
@@ -49,8 +59,8 @@ export const logsPlugin = new Elysia({ prefix: "/api/logs" })
         .limit(10),
       db
         .select({
-          hour: sql<string>`date_trunc('hour', ${logs.timestamp})::text`,
-          count: sql<number>`count(*)`,
+          hour: sql<string>`to_char(date_trunc('hour', ${logs.timestamp}), 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`,
+          count: sql<number>`count(*)::int`,
         })
         .from(logs)
         .where(window)
@@ -60,16 +70,24 @@ export const logsPlugin = new Elysia({ prefix: "/api/logs" })
 
     return {
       total24h: totalResult[0]?.count ?? 0,
-      byLevel: Object.fromEntries(byLevel.map((r) => [r.level ?? "unknown", r.count])),
+      byLevel: countByLevel(byLevel),
       byContainer: byContainer.map((r) => ({ name: r.container, count: r.count })),
       byHour: byHour.map((r) => ({ hour: r.hour, count: r.count })),
     };
   })
   .get(
     "/volume",
-    async ({ query }) => {
+    async ({ query, request, set }) => {
+      const scope = await applyScope({
+        request,
+        query: query as Record<string, unknown>,
+        set,
+      });
+      if (!isScope(scope)) return scope;
       const { interval, containerId, from, to } = query;
       const result = await getLogVolume({
+        projectId: scope.projectId,
+        includeHostLogs: scope.admin && !scope.projectId,
         interval: interval || "1h",
         containerId: containerId || undefined,
         from: from ? new Date(from) : undefined,
@@ -79,6 +97,8 @@ export const logsPlugin = new Elysia({ prefix: "/api/logs" })
     },
     {
       query: t.Object({
+        projectId: t.Optional(t.String()),
+        tenantId: t.Optional(t.String()),
         interval: t.Optional(t.String()),
         containerId: t.Optional(t.String()),
         from: t.Optional(t.String()),

@@ -800,6 +800,7 @@ class LogsResource {
     search?: string;
     regex?: string;
     fuzzy?: string;
+    traceId?: string;
     from?: string;
     to?: string;
     limit?: number;

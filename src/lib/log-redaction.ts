@@ -11,7 +11,7 @@ const credentialsInUrl = /\b([a-z][a-z0-9+.-]*:\/\/)[^/\s@"'<>]+@/gi;
 const authorizationValue = /\b(?:Bearer|Basic)[\t ]+[^\s,;"'<>]+/gi;
 const cookieLine = /\b((?:Set-Cookie|Cookie)[\t ]*[:=][\t ]*)[^\r\n"']*/gi;
 const environmentDump =
-  /\b((?:process\.env|env(?:ironment)?|envVars|environmentVariables)[\t ]*[:=][\t ]*)[\[{][\s\S]*$/gi;
+  /\b((?:process\.env|env(?:ironment)?|envVars|environmentVariables)[\t ]*[:=][\t ]*)[[{][\s\S]*$/gi;
 const queryValue = /([?&])([A-Za-z%][A-Za-z0-9_.%+-]{0,80})=([^&#\s"'<>]*)/g;
 const nameValue =
   /(["']?)([A-Za-z][A-Za-z0-9_.%+-]{0,80})\1(\s*[:=]\s*)(?:\[REDACTED\]|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;&"'\]}]+)/g;

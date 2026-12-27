@@ -147,7 +147,9 @@ export async function getTraces(filter: TraceFilter): Promise<TraceListResult> {
 
 /** Count spans for the dedicated metadata lookup without loading span content. */
 export async function countTraceSpans(projectId: string, traceId: string): Promise<number> {
-  const [row] = await db.select({ total: count() }).from(traces)
+  const [row] = await db
+    .select({ total: count() })
+    .from(traces)
     .where(and(eq(traces.projectId, projectId), eq(traces.traceId, traceId)));
   return row?.total ?? 0;
 }
@@ -157,7 +159,11 @@ export async function countTraceSpans(projectId: string, traceId: string): Promi
 export async function getTraceDetail(traceId: string, projectId?: string) {
   const projectCondition = projectId ? eq(traces.projectId, projectId) : undefined;
   const readSpans = (idCondition: SQL) =>
-    db.select().from(traces).where(and(idCondition, projectCondition)).orderBy(asc(traces.startTime));
+    db
+      .select()
+      .from(traces)
+      .where(and(idCondition, projectCondition))
+      .orderBy(asc(traces.startTime));
   let rows = await readSpans(eq(traces.traceId, traceId));
 
   // Legacy OTLP JSON spans can use any case. Keep the direct index lookup for

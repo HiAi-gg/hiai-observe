@@ -37,16 +37,15 @@ function hiaiDefinePlugin(): Plugin {
   };
 }
 
-const LAN_UI_BASE = "/hiai-observe";
 function isBasePath(value: string): value is "" | `/${string}` {
   return value === "" || (value.startsWith("/") && !value.startsWith("//"));
 }
-const kitBase =
-  process.env.PUBLIC_BASE_PATH ?? (process.env.NODE_ENV === "development" ? LAN_UI_BASE : "");
+const kitBase = process.env.PUBLIC_BASE_PATH ?? "";
 if (!isBasePath(kitBase)) {
   throw new Error("PUBLIC_BASE_PATH must be empty or an absolute path");
 }
-const BASE = (process.env.PUBLIC_BASE_PATH ?? LAN_UI_BASE).replace(/\/$/, "");
+const BASE = kitBase.replace(/\/$/, "");
+const devPort = Number(process.env.FRONTEND_PORT || 5174);
 
 export default defineConfig({
   plugins: [
@@ -67,7 +66,7 @@ export default defineConfig({
   ],
   server: {
     host: "0.0.0.0",
-    port: 5197,
+    port: devPort,
     strictPort: true,
     allowedHosts: true,
     proxy: {

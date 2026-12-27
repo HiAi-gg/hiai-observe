@@ -33,7 +33,7 @@ const DEFAULT_MAX_RETRIES = 3;
 const RETRY_BASE_DELAY = 1000;
 
 /** Exporter + SDK version, reported in resource/scope attributes. */
-const EXPORTER_VERSION = "0.2.3";
+const EXPORTER_VERSION = "0.3.0";
 
 /** Discriminator literal for completed spans (see TracingEventType.SPAN_ENDED). */
 const SPAN_ENDED = "span_ended";
@@ -202,6 +202,8 @@ export class HiaiObserveExporter extends BaseExporter {
     // Optional correlation context.
     appendAttributes(attributes, "ctx", span.requestContext);
 
+    appendSemanticAttributes(attributes, span);
+
     // Entity provenance (agent/workflow that produced the span).
     if (span.entityType) attributes.push(kv("entity.type", span.entityType));
     if (span.entityId) attributes.push(kv("entity.id", span.entityId));
@@ -284,6 +286,40 @@ export class HiaiObserveExporter extends BaseExporter {
     }
 
     throw lastError ?? new Error("Unknown error after retries");
+  }
+}
+
+/**
+ * Add the attribute names Observe indexes: `mastra.*` for workflow, agent and
+ * tool views, and the OpenTelemetry `gen_ai.*` names for tokens and cost.
+ */
+function appendSemanticAttributes(out: OTLPKeyValue[], span: TracingEvent["exportedSpan"]): void {
+  const entity = span.entityName ?? span.entityId ?? span.name;
+  const type: string = span.type;
+
+  if (type === "workflow_run") out.push(kv("mastra.workflow", entity));
+  if (type === "agent_run") out.push(kv("mastra.agent", entity));
+  if (type.endsWith("tool_call")) out.push(kv("mastra.tool", entity));
+
+  // Steps and inferences repeat the usage of their generation, so only the
+  // generation carries token counts. Otherwise every call is billed twice.
+  if (type !== "model_generation") return;
+  const attrs = (span.attributes ?? {}) as {
+    model?: string;
+    provider?: string;
+    usage?: { inputTokens?: number; outputTokens?: number };
+  };
+  if (span.entityType === "agent" && span.entityName) {
+    out.push(kv("mastra.agent", span.entityName));
+  }
+  out.push(kv("gen_ai.operation.name", "chat"));
+  if (attrs.model) out.push(kv("gen_ai.request.model", attrs.model));
+  if (attrs.provider) out.push(kv("gen_ai.provider.name", attrs.provider));
+  if (attrs.usage?.inputTokens !== undefined) {
+    out.push(kv("gen_ai.usage.input_tokens", attrs.usage.inputTokens));
+  }
+  if (attrs.usage?.outputTokens !== undefined) {
+    out.push(kv("gen_ai.usage.output_tokens", attrs.usage.outputTokens));
   }
 }
 

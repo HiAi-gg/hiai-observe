@@ -11,8 +11,8 @@
  * If data already exists, a migration is required.
  */
 
-import { db } from "../src/store/db.js";
 import { sql } from "drizzle-orm";
+import { db } from "../src/store/db.js";
 
 async function main() {
   console.log("Creating range partitions for events and logs tables...\n");
@@ -26,7 +26,13 @@ async function main() {
   }
 
   const now = new Date();
-  const partitions: Array<{ table: string; column: string; suffix: string; from: string; to: string }> = [];
+  const partitions: Array<{
+    table: string;
+    column: string;
+    suffix: string;
+    from: string;
+    to: string;
+  }> = [];
 
   // Generate monthly partitions for next 12 months
   for (let i = 0; i < 12; i++) {
@@ -55,7 +61,7 @@ async function main() {
     const partName = `${p.table}_${p.suffix}`;
     try {
       await db.execute(
-        sql`CREATE TABLE IF NOT EXISTS ${sql.raw(partName)} PARTITION OF ${sql.raw(p.table)} FOR VALUES FROM (${p.from}) TO (${p.to})`
+        sql`CREATE TABLE IF NOT EXISTS ${sql.raw(partName)} PARTITION OF ${sql.raw(p.table)} FOR VALUES FROM (${p.from}) TO (${p.to})`,
       );
       console.log(`  Created partition: ${partName}`);
     } catch (err) {
@@ -74,11 +80,19 @@ async function main() {
     const partName = `${p.table}_${p.suffix}`;
     try {
       if (p.table === "events") {
-        await db.execute(sql`CREATE INDEX IF NOT EXISTS ${sql.raw(`${partName}_project_idx`)} ON ${sql.raw(partName)} (project_id)`);
-        await db.execute(sql`CREATE INDEX IF NOT EXISTS ${sql.raw(`${partName}_created_idx`)} ON ${sql.raw(partName)} (${sql.raw(p.column)})`);
+        await db.execute(
+          sql`CREATE INDEX IF NOT EXISTS ${sql.raw(`${partName}_project_idx`)} ON ${sql.raw(partName)} (project_id)`,
+        );
+        await db.execute(
+          sql`CREATE INDEX IF NOT EXISTS ${sql.raw(`${partName}_created_idx`)} ON ${sql.raw(partName)} (${sql.raw(p.column)})`,
+        );
       } else if (p.table === "logs") {
-        await db.execute(sql`CREATE INDEX IF NOT EXISTS ${sql.raw(`${partName}_container_idx`)} ON ${sql.raw(partName)} (container_id)`);
-        await db.execute(sql`CREATE INDEX IF NOT EXISTS ${sql.raw(`${partName}_timestamp_idx`)} ON ${sql.raw(partName)} (${sql.raw(p.column)})`);
+        await db.execute(
+          sql`CREATE INDEX IF NOT EXISTS ${sql.raw(`${partName}_container_idx`)} ON ${sql.raw(partName)} (container_id)`,
+        );
+        await db.execute(
+          sql`CREATE INDEX IF NOT EXISTS ${sql.raw(`${partName}_timestamp_idx`)} ON ${sql.raw(partName)} (${sql.raw(p.column)})`,
+        );
       }
       console.log(`  Indexed: ${partName}`);
     } catch (err) {

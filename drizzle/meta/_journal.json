@@ -22,6 +22,34 @@
       "when": 1787370000000,
       "tag": "0002_logs_project_id",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1788800000000,
+      "tag": "0003_better_auth",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1788810000000,
+      "tag": "0004_better_auth_account_issuer",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1791000000000,
+      "tag": "0005_sentry_ingest_receipts",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797000000000,
+      "tag": "0006_logs_trace_correlation",
+      "breakpoints": true
     }
   ]
 }

@@ -64,7 +64,8 @@ Authentication: Bearer token or Basic auth (`apikey:`) in `Authorization` header
 33. [Logs Download (Wave 5 W5.4)](#logs-download-wave-5-w54)
 
 ### API Metadata
-34. [OpenAPI Specification](#openapi-specification)
+34. [Model Context Protocol](#model-context-protocol)
+35. [OpenAPI Specification](#openapi-specification)
 
 ---
 
@@ -76,7 +77,7 @@ Unauthenticated health check.
 
 **Response:**
 ```json
-{ "status": "ok", "version": "0.1.0", "uptime": 12345 }
+{ "status": "ok", "version": "0.3.0" }
 ```
 
 ```bash
@@ -503,7 +504,7 @@ curl http://localhost:8001/api/status/my-project
 
 ### GET /api/status/:slug/history
 
-30-day uptime history per monitor.
+Uptime history per monitor. `daily` lists the days that have checks, in UTC.
 
 **Query params:**
 - `days` (number, optional, 1-90, default 30)
@@ -512,7 +513,12 @@ curl http://localhost:8001/api/status/my-project
 ```json
 {
   "history": [
-    { "monitorId": "uuid", "name": "API Health", "uptimePercent": 99.99 }
+    {
+      "monitorId": "uuid",
+      "name": "API Health",
+      "uptimePercent": 99.99,
+      "daily": [{ "day": "2026-12-27", "uptimePercent": 100 }]
+    }
   ]
 }
 ```
@@ -525,9 +531,14 @@ curl "http://localhost:8001/api/status/my-project/history?days=7"
 
 ## Infrastructure
 
+A project key sees the server's own host (`local`) and the hosts that its project pushes to `/api/agent/ingest`. The admin key sees all hosts. `hostId` takes `local`, the name you gave the host, or the full `<projectId>:<name>`.
+
 ### GET /api/infrastructure/containers
 
 Current Docker container stats (live collection).
+
+**Query params:**
+- `hostId` (string, optional, default `local`): for a pushed host, returns its last reported containers
 
 **Response (200):**
 ```json
@@ -581,7 +592,10 @@ curl "http://localhost:8001/api/infrastructure/containers/abc123?from=2026-01-01
 
 ### GET /api/infrastructure/host
 
-Current host resource usage (live collection).
+Current host resource usage. The server's own host is measured live; for a pushed host you get its last report.
+
+**Query params:**
+- `hostId` (string, optional, default `local`)
 
 **Response (200):**
 ```json
@@ -611,6 +625,7 @@ Host stats over time range from DB.
 **Query params:**
 - `from` (ISO datetime, optional, default 1h ago)
 - `to` (ISO datetime, optional, default now)
+- `hostId` (string, optional, default `local`)
 
 **Response:**
 ```json
@@ -674,6 +689,10 @@ List every host known to the multi-host collector (resolves from the `host_info`
 ```bash
 curl http://localhost:8001/api/infrastructure/hosts
 ```
+
+### GET /api/infrastructure/gpu
+
+Latest reading of each GPU. `GET /api/infrastructure/gpu/history` takes `from` and `to` and returns readings over time. Both accept `hostId`.
 
 ---
 
@@ -772,13 +791,14 @@ curl http://localhost:8001/api/logs/stats \
 
 ### GET /api/logs/volume
 
-Time-bucketed log volume for graphing. Buckets are produced by the store's `getLogVolume()` helper (default interval `1h`) and can be filtered by container and an explicit time range.
+Number of log lines per time bucket, within the project of the key.
 
 **Auth:** API key
 
 **Query params:**
 - `interval` (string, optional, default `"1h"`) — bucket size (e.g. `1m`, `5m`, `1h`, `1d`)
-- `containerId` (string, optional) — filter by container ID
+- `containerId` (string, optional) — filter by container ID or name
+- `projectId` (string, optional) — with the admin key, one project
 - `from` (ISO datetime, optional) — lower bound
 - `to` (ISO datetime, optional) — upper bound
 
@@ -786,8 +806,8 @@ Time-bucketed log volume for graphing. Buckets are produced by the store's `getL
 ```json
 {
   "data": [
-    { "bucket": "2026-01-02T13:00:00Z", "count": 520 },
-    { "bucket": "2026-01-02T14:00:00Z", "count": 612 }
+    { "time": "2026-01-02T13:00:00Z", "count": 520 },
+    { "time": "2026-01-02T14:00:00Z", "count": 612 }
   ]
 }
 ```
@@ -853,7 +873,7 @@ ws.onmessage = (e) => console.log(JSON.parse(e.data));
 
 ### POST /v1/traces
 
-OTLP HTTP trace export. Accepts both standard OpenTelemetry `resourceSpans` JSON payload and OTLP protobuf binary frames.
+OTLP/HTTP trace export, as JSON or protobuf. All three OTLP endpoints accept `gzip`, `deflate`, `br` and `zstd` bodies and return `413` above the size limit.
 
 **Auth:** Bearer token, Basic auth, or `X-Api-Key` header (project API key)
 
@@ -1049,7 +1069,7 @@ curl "http://localhost:8001/api/traces?workflowName=generate-article&limit=10"
 Aggregated stats (token usage + latency percentiles).
 
 **Query params:**
-- `projectId` (string, required)
+- `projectId` (string, optional) — defaults to the project of the key; with admin access, omitting it covers all projects
 - `from` (ISO datetime, optional)
 - `to` (ISO datetime, optional)
 - `groupBy` (string, optional, default "model") — `model`, `agent`, `workflow`
@@ -1057,17 +1077,31 @@ Aggregated stats (token usage + latency percentiles).
 **Response:**
 ```json
 {
-  "tokenUsage": {
-    "byModel": [
-      { "model": "gpt-4o", "promptTokens": 10000, "completionTokens": 5000, "totalTokens": 15000, "estimatedCost": 0.15 }
-    ]
-  },
-  "latency": {
-    "p50": 200,
-    "p95": 800,
-    "p99": 1500,
-    "totalRuns": 500
-  }
+  "tokenUsage": [
+    {
+      "groupKey": "claude-opus-5-6",
+      "promptTokens": 10000,
+      "completionTokens": 5000,
+      "totalTokens": 15000,
+      "estimatedCostUsd": 0.14,
+      "requestCount": 12
+    }
+  ],
+  "latency": [
+    {
+      "workflowName": "generate-article",
+      "totalRuns": 28,
+      "e2eLatency": { "p50": 3699, "p95": 5357, "p99": 5484, "min": 1748, "max": 5484, "avg": 3558 },
+      "steps": [
+        {
+          "stepName": "fetch context",
+          "percentiles": { "p50": 136, "p95": 219, "p99": 220, "min": 60, "max": 220, "avg": 141 },
+          "runCount": 28
+        }
+      ],
+      "slowSteps": [{ "stepName": "write draft", "medianMs": 2900, "p99Ms": 5100, "ratio": 1.76 }]
+    }
+  ]
 }
 ```
 
@@ -2937,7 +2971,7 @@ Export trace rows whose `startTime` falls inside `[from, to]`. Default window: l
       "kind": "internal",
       "status": "ok",
       "durationMs": 1820,
-      "model": "claude-opus-4",
+      "model": "claude-opus-5-6",
       "startTime": "2026-06-27T12:31:00Z"
     }
   ],
@@ -3002,6 +3036,8 @@ Accept a stats snapshot from one host.
 
 **Auth:** API key (`Authorization: Bearer ...` or `X-Api-Key: ...`)
 
+`memory` and `memoryTotal` are in MB, `disk` and `diskTotal` in GB. Without the totals, the dashboard cannot show percentages.
+
 **Per-host rate limit:** `60` requests per `60_000 ms` per `hostId` — backed by Redis `INCR`/`PEXPIRE`, with an in-memory sliding-window fallback when Redis is offline (fail-open). On overflow the route returns `429` and sets `Retry-After`, `X-RateLimit-Limit`, and `X-RateLimit-Remaining: 0`.
 
 **Headers set on success:**
@@ -3015,7 +3051,9 @@ Accept a stats snapshot from one host.
   "hostStats": {
     "cpu": 12.5,
     "memory": 4096,
+    "memoryTotal": 16384,
     "disk": 120,
+    "diskTotal": 480,
     "load": [0.5, 0.4, 0.3],
     "network": { "rx": 1234567, "tx": 7654321 },
     "cores": [10.0, 12.0, 15.0, 11.0]
@@ -3571,70 +3609,30 @@ curl -X POST http://localhost:8001/api/subscribers/$SUBSCRIBER_ID/verify \
 
 ---
 
+## Model Context Protocol
+
+### POST /api/mcp
+
+MCP server over Streamable HTTP. It is stateless, answers with JSON and offers 21 read-only tools. Send the project key as a Bearer token; the tools see what the key sees. Without a key the answer is `401`; `GET` and `DELETE` return `405`.
+
+```bash
+curl -X POST http://localhost:8001/api/mcp \
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"observe_dashboard","arguments":{}}}'
+```
+
+Client setup and the list of tools are in the [integration guide](integration.md#mcp).
+
+---
+
 ## OpenAPI Specification
 
 ### GET /api/openapi.json
 
-Returns the full HiAi Observe API description as an **OpenAPI 3.0.3** document, generated programmatically by `src/lib/openapi.ts`. The spec covers every documented route above (paths, parameters, request bodies, response schemas, the `ApiKeyAuth` security scheme, and the component schemas referenced by the endpoints), and is intended to be fed straight into Swagger UI, Stoplight Elements, Redocly, or any OpenAPI-aware client generator.
-
-**Auth:** none — the route is registered in `PUBLIC_PATHS` so it bypasses the API-key middleware. The spec itself documents the security scheme; clients are expected to attach their API key when calling the underlying endpoints.
-
-**Response (200):** `application/json` OpenAPI document.
-
-```json
-{
-  "openapi": "3.0.3",
-  "info": {
-    "title": "HiAi Observe API",
-    "description": "Unified, self-hosted observability platform for AI Agents and TypeScript backends. Replaces Bugsink + Uptime Kuma + Beszel + Dozzle + LLM tracing in one lightweight container.",
-    "version": "0.1.0",
-    "license": { "name": "MIT", "url": "https://opensource.org/licenses/MIT" },
-    "contact": { "name": "HiAi Observe", "url": "https://github.com/hiai/observe" }
-  },
-  "servers": [{ "url": "http://localhost:8001", "description": "Local development" }],
-  "security": [{ "ApiKeyAuth": [] }],
-  "tags": [
-    { "name": "Health" },
-    { "name": "Projects" },
-    { "name": "Issues" },
-    { "name": "Events" },
-    { "name": "Monitors" },
-    { "name": "Alerts" },
-    { "name": "Traces" },
-    { "name": "Logs" },
-    { "name": "Dashboard" },
-    { "name": "Embed" },
-    { "name": "Releases" },
-    { "name": "Team" },
-    { "name": "Comments" },
-    { "name": "Maintenance" },
-    { "name": "Incidents" },
-    { "name": "Notifications" },
-    { "name": "Search" },
-    { "name": "Infrastructure" }
-  ],
-  "components": {
-    "securitySchemes": {
-      "ApiKeyAuth": {
-        "type": "apiKey",
-        "in": "header",
-        "name": "Authorization",
-        "description": "Bearer token: Authorization: Bearer <api_key>"
-      }
-    },
-    "schemas": { "Error": { "...": "..." }, "Issue": { "...": "..." }, "Monitor": { "...": "..." } }
-  },
-  "paths": { "...": "one entry per documented route" }
-}
-```
-
-The `components.schemas` block defines reusable shapes for `Error`, `Project`, `Issue`, `Event`, `Monitor`, `Alert`, `AlertCondition`, `AlertChannel`, and others; response bodies reference them via `$ref` so clients can render typed forms directly.
+The OpenAPI 3.0 description of every public route. No key needed.
 
 ```bash
-# Fetch the spec to disk and feed it to a docs renderer
 curl -fsS http://localhost:8001/api/openapi.json -o openapi.json
-npx @redocly/cli preview-docs openapi.json
 ```
-
-> The route is mounted by `openapiRoutes` in `src/index.ts` and is included in the middleware bypass list (`src/middleware/auth.ts` `PUBLIC_PATHS`) — no `Authorization` header is required and no `projectId` is enforced.
-

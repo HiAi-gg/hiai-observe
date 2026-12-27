@@ -43,7 +43,8 @@ export interface SlowStep {
 }
 
 export interface LatencyParams {
-  projectId: string;
+  /** Omit to cover every project (instance admin only). */
+  projectId?: string;
   workflowName?: string;
   from?: Date;
   to?: Date;
@@ -83,7 +84,7 @@ export async function getLatencyStats(params: LatencyParams): Promise<LatencySta
 
   // Get all workflow spans grouped by workflow name and trace
   const conditions = [
-    eq(traces.projectId, projectId),
+    projectId ? eq(traces.projectId, projectId) : sql`TRUE`,
     sql`attributes->>'mastra.workflow' IS NOT NULL`,
   ];
   if (workflowName) {

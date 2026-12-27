@@ -4,6 +4,7 @@
  * Served as a public JSON endpoint at GET /api/openapi.json (no auth required).
  */
 import { Elysia } from "elysia";
+import packageJson from "../../package.json";
 
 function buildSchemas(): Record<string, unknown> {
   return {
@@ -440,13 +441,50 @@ function buildSchemas(): Record<string, unknown> {
   };
 }
 
+function param(name: string, where: string, schema: Record<string, unknown>, required = false) {
+  return { name, in: where, required, schema };
+}
+
+function otlp(signal: string, detail: string) {
+  return {
+    post: {
+      tags: ["Ingestion"],
+      summary: `OTLP/HTTP ${signal}`,
+      description: `${detail} JSON or protobuf; gzip, deflate, br and zstd bodies are accepted.`,
+      requestBody: {
+        content: {
+          "application/json": { schema: { type: "object" } },
+          "application/x-protobuf": { schema: { type: "string", format: "binary" } },
+        },
+      },
+      responses: {
+        200: { description: "Stored" },
+        401: { description: "Missing or unknown key" },
+        413: { description: "Body too large" },
+      },
+    },
+  };
+}
+
+function badge(summary: string, description: string) {
+  return {
+    get: {
+      tags: ["Badges"],
+      summary,
+      description,
+      parameters: [param("slug", "path", { type: "string" }, true)],
+      security: [],
+      responses: {
+        200: {
+          description: "Badge image",
+          content: { "image/svg+xml": { schema: { type: "string" } } },
+        },
+      },
+    },
+  };
+}
+
 function buildPaths(): Record<string, unknown> {
-  const param = (
-    name: string,
-    where: string,
-    schema: Record<string, unknown>,
-    required = false,
-  ) => ({ name, in: where, required, schema });
   const queryStr = (name: string) => param(name, "query", { type: "string" });
   const queryUuid = (name: string) => param(name, "query", { type: "string", format: "uuid" });
   const pathId = param("id", "path", { type: "string" }, true);
@@ -525,6 +563,32 @@ function buildPaths(): Record<string, unknown> {
         summary: "Rotate project API key",
         parameters: [pathUuid],
         responses: { 200: { description: "New API key generated" } },
+      },
+    },
+
+    "/api/projects/{id}/rate-limit": {
+      put: {
+        tags: ["Projects"],
+        summary: "Set the rate limit of a project",
+        description: "`null` returns the project to the instance defaults.",
+        parameters: [pathUuid],
+        requestBody: {
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  rateLimit: { type: "integer", nullable: true },
+                  rateLimitWindowMs: { type: "integer", nullable: true },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: "Updated project" },
+          404: { description: "Project not found" },
+        },
       },
     },
 
@@ -1178,35 +1242,6 @@ function buildPaths(): Record<string, unknown> {
         },
       },
     },
-    "/api/comments": {
-      get: {
-        tags: ["Comments"],
-        summary: "List comments for an issue (alternative flat route)",
-        description:
-          "Flat alternative to GET /api/issues/{issueId}/comments. Returns the same " +
-          "paginated comment list filtered by issueId query parameter.",
-        parameters: [queryUuid("issueId"), queryStr("limit"), queryStr("offset")],
-        responses: {
-          200: {
-            description: "Comment list",
-            content: {
-              "application/json": {
-                schema: {
-                  type: "object",
-                  properties: {
-                    data: { type: "array", items: { $ref: "#/components/schemas/Comment" } },
-                    total: { type: "integer" },
-                    limit: { type: "integer" },
-                    offset: { type: "integer" },
-                  },
-                },
-              },
-            },
-          },
-          404: { description: "Issue not found" },
-        },
-      },
-    },
     "/api/comments/{id}": {
       delete: {
         tags: ["Comments"],
@@ -1500,6 +1535,36 @@ function buildPaths(): Record<string, unknown> {
         responses: { 200: { description: "Host metric history" } },
       },
     },
+    "/api/infrastructure/hosts": {
+      get: {
+        tags: ["Infrastructure"],
+        summary: "Known hosts",
+        description:
+          "The server's own host and the hosts that push to /api/agent/ingest. A project key " +
+          "sees only the hosts of its project.",
+        responses: { 200: { description: "Host list" } },
+      },
+    },
+    "/api/infrastructure/gpu": {
+      get: {
+        tags: ["Infrastructure"],
+        summary: "Latest GPU readings",
+        parameters: [queryStr("hostId")],
+        responses: { 200: { description: "GPU readings" } },
+      },
+    },
+    "/api/infrastructure/gpu/history": {
+      get: {
+        tags: ["Infrastructure"],
+        summary: "GPU readings over a time window",
+        parameters: [
+          param("from", "query", { type: "string", format: "date-time" }),
+          param("to", "query", { type: "string", format: "date-time" }),
+          queryStr("hostId"),
+        ],
+        responses: { 200: { description: "GPU history" } },
+      },
+    },
     "/api/infrastructure/overview": {
       get: {
         tags: ["Infrastructure"],
@@ -1515,56 +1580,87 @@ function buildPaths(): Record<string, unknown> {
       },
     },
 
+    // ── Ingestion ──────────────────────────────────────────────────────────
+    "/v1/traces": otlp("traces", "Spans. Metrics and logs have their own endpoints."),
+    "/v1/metrics": otlp("metrics", "Sums, gauges and histograms."),
+    "/v1/logs": otlp("logs", "Log records, linked to their trace when they carry a trace ID."),
+    "/api/{projectId}/envelope": {
+      post: {
+        tags: ["Ingestion"],
+        summary: "Sentry envelope",
+        description:
+          "Used by every Sentry SDK. Accepts events, transactions, spans and logs, plain or " +
+          "compressed. The key decides the project, so `projectId` may be the project UUID or " +
+          "any number (SDKs require one in the DSN). Authenticate with the X-Sentry-Auth " +
+          "header, `sentry_key` in the query, or a Bearer token.",
+        parameters: [param("projectId", "path", { type: "string" }, true)],
+        requestBody: {
+          content: { "application/x-sentry-envelope": { schema: { type: "string" } } },
+        },
+        responses: {
+          200: { description: "Stored" },
+          401: { description: "Unknown key" },
+          413: { description: "Body too large" },
+        },
+      },
+    },
+    "/api/{projectId}/store": {
+      post: {
+        tags: ["Ingestion"],
+        summary: "Sentry event (JSON)",
+        description:
+          "One Sentry event as JSON. With an `Idempotency-Key` header a repeated request returns " +
+          "the first receipt; the same key with a different body returns 409.",
+        parameters: [param("projectId", "path", { type: "string" }, true)],
+        requestBody: { content: { "application/json": { schema: { type: "object" } } } },
+        responses: {
+          200: { description: "Stored" },
+          401: { description: "Unknown key" },
+          409: { description: "Idempotency key reused with a different body" },
+        },
+      },
+    },
+
+    // ── MCP ────────────────────────────────────────────────────────────────
+    "/api/mcp": {
+      post: {
+        tags: ["MCP"],
+        summary: "Model Context Protocol server",
+        description:
+          "Streamable HTTP transport, stateless and read-only. Point an MCP client at this URL " +
+          "with an `Authorization: Bearer <api_key>` header; the tools see what the key sees.",
+        requestBody: { content: { "application/json": { schema: { type: "object" } } } },
+        responses: {
+          200: { description: "JSON-RPC response" },
+          401: { description: "Missing or unknown key" },
+          405: { description: "Only POST is supported" },
+        },
+      },
+    },
+
+    "/api/auth/mode": {
+      get: {
+        tags: ["Health"],
+        summary: "How this instance signs people in",
+        security: [],
+        responses: {
+          200: { description: "`api-key` or `better-auth`, and whether an account exists" },
+        },
+      },
+    },
+
     // ── [3.2] Badges ──────────────────────────────────────────────────────
     // SVG/PNG shields.io-style badges for embedding in READMEs and status pages.
     // See src/api/badges.ts.
-    "/api/badges/uptime/{slug}/{id}": {
-      get: {
-        tags: ["Badges"],
-        summary: "Uptime percentage badge for a project monitor",
-        description:
-          "Returns a shields.io-style badge showing the 24h uptime percentage for the " +
-          "primary monitor of the given project slug. Color band: green ≥99.9%, " +
-          "yellow ≥99%, orange ≥95%, red below.",
-        parameters: [
-          param("slug", "path", { type: "string" }, true),
-          param("id", "path", { type: "string" }, true),
-        ],
-        security: [],
-        responses: {
-          200: {
-            description: "Badge image",
-            content: {
-              "image/svg+xml": { schema: { type: "string" } },
-              "image/png": { schema: { type: "string", format: "binary" } },
-            },
-          },
-        },
-      },
-    },
-    "/api/badges/incidents/{slug}/{id}": {
-      get: {
-        tags: ["Badges"],
-        summary: "Open-incidents badge for a project",
-        description:
-          "Returns a shields.io-style badge reflecting whether the project currently " +
-          "has any open (non-resolved) incidents.",
-        parameters: [
-          param("slug", "path", { type: "string" }, true),
-          param("id", "path", { type: "string" }, true),
-        ],
-        security: [],
-        responses: {
-          200: {
-            description: "Badge image",
-            content: {
-              "image/svg+xml": { schema: { type: "string" } },
-              "image/png": { schema: { type: "string", format: "binary" } },
-            },
-          },
-        },
-      },
-    },
+    "/api/badges/{slug}/status": badge(
+      "Current status badge",
+      "SVG badge with the current status of the first active monitor of the project.",
+    ),
+    "/api/badges/{slug}/uptime": badge(
+      "24-hour uptime badge",
+      "SVG badge with the 24-hour uptime of the first active monitor of the project. " +
+        "Green from 99.9%, yellow from 99%, orange from 95%, red below.",
+    ),
 
     // ── [3.3] Fingerprint Rules ────────────────────────────────────────────
     // Custom regex-based fingerprinting rules (issue grouping).
@@ -2409,7 +2505,7 @@ function buildPaths(): Record<string, unknown> {
   };
 }
 
-function buildSpec() {
+export function buildSpec() {
   return {
     openapi: "3.0.3",
     info: {
@@ -2417,14 +2513,16 @@ function buildSpec() {
       description:
         "Unified, self-hosted observability platform for AI Agents and TypeScript backends. " +
         "Replaces Bugsink + Uptime Kuma + Beszel + Dozzle + LLM tracing in one lightweight container.",
-      version: "0.1.0",
+      version: packageJson.version,
       license: { name: "MIT", url: "https://opensource.org/licenses/MIT" },
-      contact: { name: "HiAi Observe", url: "https://github.com/hiai/observe" },
+      contact: { name: "HiAi Observe", url: "https://github.com/HiAi-gg/hiai-observe" },
     },
     servers: [{ url: "http://localhost:8001", description: "Local development" }],
     security: [{ ApiKeyAuth: [] }],
     tags: [
       { name: "Health", description: "Public health and status endpoints" },
+      { name: "Ingestion", description: "OpenTelemetry (OTLP/HTTP) and Sentry endpoints" },
+      { name: "MCP", description: "Model Context Protocol server for AI agents" },
       { name: "Projects", description: "Project management" },
       { name: "Issues", description: "Error issue tracking" },
       { name: "Events", description: "Individual error events" },

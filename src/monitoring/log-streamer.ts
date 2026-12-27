@@ -11,6 +11,7 @@ export interface LogEntry {
   stream: "stdout" | "stderr";
   message: string;
   timestamp: string;
+  level?: string;
 }
 
 export interface LogContainer {

@@ -13,18 +13,29 @@
  */
 import protobuf from "protobufjs";
 import type { OTLPResource, OTLPResourceSpan } from "../api/otlp.js";
-import { OTLP_PROTO_SCHEMA_JSON } from "./otlp-proto-schema.js";
+import { anyValueToString } from "./otlp-any-value.js";
+import schema from "./otlp-proto-schema.json";
 
 // ── Load schema once at module init ────────────────────────────────────────
 //
 // protobufjs' Root.fromJSON builds optimized encoders/decoders from a JSON
-// schema descriptor. The root is cached for the lifetime of the process.
+// schema descriptor, generated from the official definitions by
+// scripts/update-otlp-schema.ts. The root is cached for the lifetime of the process.
 
-const root = protobuf.Root.fromJSON(JSON.parse(OTLP_PROTO_SCHEMA_JSON));
+const root = protobuf.Root.fromJSON(schema as protobuf.INamespace);
 
 const TracesData = root.lookupType("opentelemetry.proto.trace.v1.TracesData");
 const MetricsData = root.lookupType("opentelemetry.proto.metrics.v1.MetricsData");
 const LogsData = root.lookupType("opentelemetry.proto.logs.v1.LogsData");
+
+/**
+ * Decode to a plain object that holds only the fields present on the wire.
+ * On the message itself, an absent field reads as its default, so an integer
+ * attribute would look like an empty `stringValue`.
+ */
+function decodePlain(type: protobuf.Type, body: Uint8Array): Record<string, unknown> {
+  return type.toObject(type.decode(body), { longs: String });
+}
 
 // ── Wire-format conversion helpers ─────────────────────────────────────────
 //
@@ -95,15 +106,9 @@ function anyValueToJson(v: unknown): Record<string, unknown> {
     return { intValue: longToString(av.intValue) };
   }
   if (typeof av.doubleValue === "number") return { doubleValue: av.doubleValue };
-  // Nested arrays / kvlists collapse to string for storage parity with JSON.
-  if (av.arrayValue !== null && av.arrayValue !== undefined) {
-    return { stringValue: JSON.stringify(av.arrayValue) };
-  }
-  if (av.kvlistValue !== null && av.kvlistValue !== undefined) {
-    return { stringValue: JSON.stringify(av.kvlistValue) };
-  }
-  if (av.bytesValue !== null && av.bytesValue !== undefined) {
-    return { stringValue: bytesToHex(av.bytesValue as Uint8Array) };
+  // Nested values collapse to JSON text for storage parity with the JSON branch.
+  if (av.arrayValue || av.kvlistValue || av.bytesValue) {
+    return { stringValue: anyValueToString(av) };
   }
   return {};
 }
@@ -136,7 +141,7 @@ function decodeSpan(span: unknown, spanKindEnum: protobuf.Enum) {
     spanId: bytesToHex(s.spanId as Uint8Array),
     parentSpanId: bytesToHex(s.parentSpanId as Uint8Array) || undefined,
     name: typeof s.name === "string" ? s.name : "",
-    kind: SPAN_KIND_MAP[enumToName(spanKindEnum, s.kind)] ?? "INTERNAL",
+    kind: SPAN_KIND_MAP[enumToName(spanKindEnum, s.kind ?? 0)] ?? "INTERNAL",
     startTimeUnixNano: longToString(s.startTimeUnixNano),
     endTimeUnixNano: longToString(s.endTimeUnixNano),
     attributes: keyValueListToJson(s.attributes),
@@ -145,7 +150,7 @@ function decodeSpan(span: unknown, spanKindEnum: protobuf.Enum) {
         ? {
             code: enumToName(
               root.lookupEnum("opentelemetry.proto.trace.v1.StatusCode"),
-              (s.status as Record<string, unknown>).code,
+              (s.status as Record<string, unknown>).code ?? 0,
             ),
             message:
               typeof (s.status as Record<string, unknown>).message === "string"
@@ -177,7 +182,7 @@ function decodeSpan(span: unknown, spanKindEnum: protobuf.Enum) {
  * empty (no extra fields), so the body is decoded directly as TracesData.
  */
 export function decodeTraceRequestProto(body: Uint8Array): OTLPResourceSpan[] {
-  const decoded = TracesData.decode(body) as { resourceSpans?: unknown };
+  const decoded = decodePlain(TracesData, body);
   const resourceSpans = decoded.resourceSpans;
   if (!Array.isArray(resourceSpans)) return [];
 
@@ -218,7 +223,7 @@ export function decodeTraceRequestProto(body: Uint8Array): OTLPResourceSpan[] {
  * (which uses defensive casts) can consume them directly.
  */
 export function decodeMetricsRequestProto(body: Uint8Array): unknown[] {
-  const decoded = MetricsData.decode(body) as { resourceMetrics?: unknown };
+  const decoded = decodePlain(MetricsData, body);
   const resourceMetrics = decoded.resourceMetrics;
   if (!Array.isArray(resourceMetrics)) return [];
 
@@ -253,6 +258,8 @@ export function decodeMetricsRequestProto(body: Uint8Array): unknown[] {
             const gauge = metric.gauge as Record<string, unknown> | undefined;
             if (sum) result.sum = normalizeSumOrGauge(sum);
             if (gauge) result.gauge = normalizeSumOrGauge(gauge);
+            const histogram = metric.histogram as Record<string, unknown> | undefined;
+            if (histogram) result.histogram = normalizeSumOrGauge(histogram);
             return result;
           }),
         };
@@ -269,6 +276,7 @@ function normalizeSumOrGauge(container: Record<string, unknown>): Record<string,
       const out: Record<string, unknown> = {
         startTimeUnixNano: longToString(d.startTimeUnixNano),
         timeUnixNano: longToString(d.timeUnixNano),
+        attributes: keyValueListToJson(d.attributes),
       };
       // `value` is a oneof — copy whichever is set.
       if (d.asInt !== null && d.asInt !== undefined) {
@@ -277,6 +285,8 @@ function normalizeSumOrGauge(container: Record<string, unknown>): Record<string,
       if (typeof d.asDouble === "number") {
         out.asDouble = d.asDouble;
       }
+      if (d.count !== null && d.count !== undefined) out.count = longToString(d.count);
+      if (typeof d.sum === "number") out.sum = d.sum;
       return out;
     }),
   };
@@ -293,7 +303,7 @@ function normalizeSumOrGauge(container: Record<string, unknown>): Record<string,
  * `parseAttributes` can consume directly.
  */
 export function decodeLogsRequestProto(body: Uint8Array): unknown[] {
-  const decoded = LogsData.decode(body) as { resourceLogs?: unknown };
+  const decoded = decodePlain(LogsData, body);
   const resourceLogs = decoded.resourceLogs;
   if (!Array.isArray(resourceLogs)) return [];
 

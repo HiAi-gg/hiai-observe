@@ -26,7 +26,7 @@ const KEY_LIMITS: Record<string, RateLimitConfig> = {
 };
 
 function isSentryIngestPath(path: string): boolean {
-  return /^\/api\/[^/]+\/(store|envelope)$/.test(path);
+  return /^\/api\/[^/]+\/(store|envelope)\/?$/.test(path);
 }
 
 function longestPrefixMatch(path: string, table: Record<string, RateLimitConfig>): RateLimitConfig {

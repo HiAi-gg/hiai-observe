@@ -1,15 +1,22 @@
 # Agent ingest protocol
 
-`POST /api/agent/ingest` with a project API key.
+`POST /api/agent/ingest` with a project API key accepts one report from one host.
 
-Body (JSON):
+| Field | Content |
+|---|---|
+| `hostId` | Your name for the host. Stored as `<projectId>:<hostId>`, so projects cannot overwrite each other |
+| `hostStats` | `cpu` (%), `memory` and `memoryTotal` (MB), `disk` and `diskTotal` (GB), `load` (three numbers), `network` (`rx`, `tx` bytes), `cores` (% per core) |
+| `containers` | Optional container snapshots |
+| `gpu` | Optional GPU snapshots |
+| `hostInfo` | Optional OS, kernel, CPU model, architecture, uptime |
 
-- `hostId` — caller-chosen host label. Stored as `{projectId}:{hostId}` so one tenant cannot overwrite another host.
-- `hostStats` — cpu, memory, disk, load, network
-- `containers` — optional container snapshots
-- `gpu` — optional GPU snapshots
-- `hostInfo` — optional OS/kernel/cpu
+`memoryTotal`, `diskTotal` and `cores` are optional, but the dashboard needs the totals to show percentages. The limit is 60 reports per minute per host. [api.md](api.md#agent-ingest-b13b) has a full example.
 
-Rate limit: 60 requests/minute per namespaced host id.
+The ready-made client is `hiai-observe-agent` in `@hiai-gg/hiai-observe`. It needs Bun and Linux:
 
-The published CLI is `hiai-observe-agent` (`@hiai-gg/hiai-observe`). Set `OBSERVE_URL` and `API_KEY` / `HIAI_OBSERVE_API_KEY`.
+| Variable | Default | |
+|---|---|---|
+| `HIAI_OBSERVE_URL` | `http://localhost:8001` | Address of Observe |
+| `HIAI_OBSERVE_API_KEY` | none | Project key |
+| `HOST_ID` | host name | Name of this host |
+| `INTERVAL` | `30` | Seconds between reports |

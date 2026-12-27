@@ -56,7 +56,7 @@ async function insertWithSemaphore(
     stream: string;
     message: string;
     timestamp: Date;
-    level: string;
+    level?: string;
   }>,
 ): Promise<void> {
   const config = getMonitoringConfig();
@@ -87,19 +87,21 @@ async function insertWithSemaphore(
 function onBatch(entries: LogEntry[]): void {
   if (entries.length === 0) return;
 
+  const levels = entries.map((e) => detectLevel(e.message, e.stream));
+
   insertWithSemaphore(
-    entries.map((e) => ({
+    entries.map((e, i) => ({
       containerId: e.container_id,
       containerName: e.container_name,
       stream: e.stream,
       message: e.message,
       timestamp: new Date(e.timestamp),
-      level: detectLevel(e.message, e.stream),
+      level: levels[i],
     })),
   );
 
-  for (const entry of entries) {
-    publishLog(entry).catch(() => {});
+  for (const [i, entry] of entries.entries()) {
+    publishLog({ ...entry, level: levels[i] }).catch(() => {});
   }
 
   recordWorkerRun("log");

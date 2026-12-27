@@ -147,11 +147,20 @@ $effect(() => {
   load();
 });
 
+/** Stored as a JSON list of Sentry frames, or as plain text. Newest call first. */
 function parseStackTrace(raw: unknown): string | null {
   if (!raw) return null;
-  if (typeof raw === "string") return raw;
+  if (typeof raw === "string") {
+    if (!raw.trimStart().startsWith("[")) return raw;
+    try {
+      return parseStackTrace(JSON.parse(raw));
+    } catch {
+      return raw;
+    }
+  }
   if (Array.isArray(raw))
-    return raw
+    return [...raw]
+      .reverse()
       .map((f: Record<string, unknown>) => {
         const loc = (f.filename as string) || (f.abs_path as string) || "?";
         const fn = (f.function as string) || "<anonymous>";
@@ -350,9 +359,9 @@ const sparklinePath = $derived.by(() => {
       </div>
     {/if}
 
-    <div class="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-6">
+    <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-6">
       <!-- Main content -->
-      <div class="space-y-6">
+      <div class="min-w-0 space-y-6">
         <!-- Stack trace with chained exceptions -->
         <div class="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)]">
           <div class="flex items-center gap-2 border-b border-[var(--border)] bg-[var(--accent)]/50 px-4 py-2.5">
@@ -382,7 +391,7 @@ const sparklinePath = $derived.by(() => {
               <pre class="overflow-x-auto bg-[var(--background)] p-5 text-xs leading-relaxed"><code class="text-[var(--muted-foreground)]">{JSON.stringify(rawPayload ?? selectedEvent, null, 2)}</code></pre>
             </div>
           {:else if stackTrace}
-            <pre class="overflow-x-auto bg-[var(--background)] p-5 text-xs leading-relaxed"><code class="text-[var(--success)]">{stackTrace}</code></pre>
+            <pre class="overflow-x-auto bg-[var(--background)] p-5 text-xs leading-relaxed"><code class="text-[var(--foreground)]"><span class="text-[var(--destructive)]">{selectedEvent?.message ?? issue?.title}</span>{"\n"}{stackTrace}</code></pre>
           {:else}
             <div class="flex flex-col items-center justify-center py-12">
               <p class="text-sm text-[var(--muted-foreground)]">No stack trace available</p>

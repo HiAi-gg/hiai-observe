@@ -5,11 +5,10 @@
  * or workflow. Includes configurable per-model cost estimation.
  */
 
-import { eq, gte, lte, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { config } from "../lib/config.js";
 import { castDbRows } from "../lib/db-types.js";
 import { db } from "../store/db.js";
-import { traces } from "../store/schema.js";
 
 // ── Types ───────────────────────────────────────────────────────────────
 
@@ -23,72 +22,90 @@ export interface TokenUsageEntry {
 }
 
 export interface TokenUsageParams {
-  projectId: string;
+  /** Omit to cover every project (instance admin only). */
+  projectId?: string;
   from?: Date;
   to?: Date;
   groupBy: "model" | "agent" | "workflow";
 }
 
 // ── Default pricing (USD per 1M tokens) ─────────────────────────────────
-// Approximate public list prices — they drift, so override per deployment via
-// the MODEL_PRICING env var (JSON map of model -> { prompt, completion }).
+// Public list prices checked in December 2026. They change, so override them
+// per deployment with MODEL_PRICING (JSON map of model -> { prompt, completion }).
+// An id without its own row takes the price of the longest matching prefix.
 
 type ModelPrice = { prompt: number; completion: number };
 
 const DEFAULT_PRICING: Record<string, ModelPrice> = {
+  // Anthropic
+  "claude-fable-5-2": { prompt: 8, completion: 40 },
+  "claude-fable-5": { prompt: 10, completion: 50 },
+  "claude-mythos-5-2": { prompt: 8, completion: 40 },
+  "claude-mythos-5": { prompt: 10, completion: 50 },
+  "claude-opus-5-6": { prompt: 4, completion: 20 },
+  "claude-opus-5-5": { prompt: 4, completion: 20 },
+  "claude-opus-5": { prompt: 5, completion: 25 },
+  "claude-sonnet-5": { prompt: 2, completion: 10 },
+  "claude-haiku-5-5": { prompt: 0.1, completion: 0.5 },
+  "claude-haiku-4-5": { prompt: 1, completion: 5 },
   // OpenAI
-  "gpt-3.5-turbo": { prompt: 0.5, completion: 1.5 },
-  "gpt-4": { prompt: 30.0, completion: 60.0 },
-  "gpt-4-turbo": { prompt: 10.0, completion: 30.0 },
-  "gpt-4o": { prompt: 5.0, completion: 15.0 },
-  "gpt-4o-mini": { prompt: 0.15, completion: 0.6 },
-  "gpt-4.1": { prompt: 2.0, completion: 8.0 },
-  "gpt-4.1-mini": { prompt: 0.4, completion: 1.6 },
-  "gpt-4.1-nano": { prompt: 0.1, completion: 0.4 },
-  // GPT-5 family (current OpenAI flagships)
-  "gpt-5": { prompt: 1.25, completion: 10.0 },
-  "gpt-5-mini": { prompt: 0.25, completion: 2.0 },
-  "gpt-5.4": { prompt: 2.5, completion: 15.0 },
+  "gpt-6.3-astra": { prompt: 8, completion: 40 },
+  "gpt-6.2-astra": { prompt: 8, completion: 40 },
+  "gpt-6-astra": { prompt: 10, completion: 50 },
+  "gpt-6.2-sol": { prompt: 2, completion: 10 },
+  "gpt-6.1-sol": { prompt: 2, completion: 10 },
+  "gpt-6-sol": { prompt: 2, completion: 10 },
+  "gpt-6.1-terra": { prompt: 1, completion: 5 },
+  "gpt-6-luna": { prompt: 0.1, completion: 0.5 },
+  "gpt-5.6-sol": { prompt: 5, completion: 30 },
+  "gpt-5.6-terra": { prompt: 2, completion: 12 },
+  "gpt-5.6-luna": { prompt: 0.2, completion: 1.2 },
+  "gpt-5.5": { prompt: 5, completion: 30 },
+  "gpt-5.5-pro": { prompt: 30, completion: 180 },
+  "gpt-5.4": { prompt: 2.5, completion: 15 },
   "gpt-5.4-mini": { prompt: 0.75, completion: 4.5 },
   "gpt-5.4-nano": { prompt: 0.2, completion: 1.25 },
-  "gpt-5.4-pro": { prompt: 30.0, completion: 180.0 },
-  "gpt-5.5": { prompt: 5.0, completion: 30.0 },
-  "gpt-5.5-pro": { prompt: 30.0, completion: 180.0 },
-  "gpt-5.3-codex": { prompt: 1.75, completion: 14.0 },
-  // Reasoning models
-  o1: { prompt: 15.0, completion: 60.0 },
-  o3: { prompt: 2.0, completion: 8.0 },
-  "o3-mini": { prompt: 1.1, completion: 4.4 },
-  "o3-deep-research": { prompt: 5.0, completion: 20.0 },
-  "o4-mini": { prompt: 1.1, completion: 4.4 },
-  "o4-mini-deep-research": { prompt: 1.0, completion: 4.0 },
-  // Anthropic Claude
-  "claude-3-opus": { prompt: 15.0, completion: 75.0 },
-  "claude-3-sonnet": { prompt: 3.0, completion: 15.0 },
+  "gpt-5.4-pro": { prompt: 30, completion: 180 },
+  "gpt-5.3-codex": { prompt: 1.75, completion: 14 },
+  "gpt-5.2": { prompt: 1.75, completion: 14 },
+  "gpt-5.2-pro": { prompt: 21, completion: 168 },
+  "gpt-5.1": { prompt: 1.25, completion: 10 },
+  // Google (standard rate, prompts up to 200K tokens)
+  "gemini-4-carbon": { prompt: 4, completion: 20 },
+  "gemini-4-neon": { prompt: 3, completion: 15 },
+  "gemini-4-hydrogen": { prompt: 1.5, completion: 7.5 },
+  "gemini-helium": { prompt: 1.5, completion: 7.5 },
+  "gemini-3.8-flash": { prompt: 1.5, completion: 7.5 },
+  "gemini-3.6-flash": { prompt: 1.5, completion: 7.5 },
+  "gemini-3.5-flash-lite": { prompt: 0.3, completion: 2.5 },
+  "gemini-3.1-pro-preview": { prompt: 2, completion: 12 },
+  "gemini-3.1-flash-lite": { prompt: 0.25, completion: 1.5 },
+  "gemini-3-flash-preview": { prompt: 0.5, completion: 3 },
+
+  // Earlier generations, kept so that stored traces keep their cost.
+  "claude-opus-4-8": { prompt: 5, completion: 25 },
+  "claude-opus-4-7": { prompt: 5, completion: 25 },
+  "claude-opus-4-6": { prompt: 5, completion: 25 },
+  "claude-opus-4-5": { prompt: 5, completion: 25 },
+  "claude-opus-4": { prompt: 15, completion: 75 },
+  "claude-sonnet-4": { prompt: 3, completion: 15 },
+  "claude-3-7-sonnet": { prompt: 3, completion: 15 },
+  "claude-3-5-sonnet": { prompt: 3, completion: 15 },
+  "claude-3-5-haiku": { prompt: 0.8, completion: 4 },
+  "claude-3-opus": { prompt: 15, completion: 75 },
   "claude-3-haiku": { prompt: 0.25, completion: 1.25 },
-  "claude-3.5-sonnet": { prompt: 3.0, completion: 15.0 },
-  "claude-3.5-haiku": { prompt: 0.8, completion: 4.0 },
-  "claude-3-5-sonnet": { prompt: 3.0, completion: 15.0 },
-  "claude-3-5-haiku": { prompt: 0.8, completion: 4.0 },
-  "claude-3-7-sonnet": { prompt: 3.0, completion: 15.0 },
-  // Claude 4 family
-  "claude-opus-4": { prompt: 15.0, completion: 75.0 },
-  "claude-opus-4-1": { prompt: 15.0, completion: 75.0 },
-  "claude-opus-4-5": { prompt: 5.0, completion: 25.0 },
-  "claude-opus-4-6": { prompt: 5.0, completion: 25.0 },
-  "claude-opus-4-7": { prompt: 5.0, completion: 25.0 },
-  "claude-opus-4-8": { prompt: 5.0, completion: 25.0 },
-  "claude-sonnet-4": { prompt: 3.0, completion: 15.0 },
-  "claude-sonnet-4-5": { prompt: 3.0, completion: 15.0 },
-  "claude-sonnet-4-6": { prompt: 3.0, completion: 15.0 },
-  "claude-haiku-4": { prompt: 1.0, completion: 5.0 },
-  "claude-haiku-4-5": { prompt: 1.0, completion: 5.0 },
-  // Google Gemini
-  "gemini-pro": { prompt: 0.5, completion: 1.5 },
-  "gemini-1.5-pro": { prompt: 3.5, completion: 10.5 },
-  "gemini-1.5-flash": { prompt: 0.075, completion: 0.3 },
-  "gemini-2.0-flash": { prompt: 0.1, completion: 0.4 },
-  "gemini-2.5-pro": { prompt: 1.25, completion: 10.0 },
+  "gpt-5": { prompt: 1.25, completion: 10 },
+  "gpt-5-mini": { prompt: 0.25, completion: 2 },
+  "gpt-4.1": { prompt: 2, completion: 8 },
+  "gpt-4.1-mini": { prompt: 0.4, completion: 1.6 },
+  "gpt-4.1-nano": { prompt: 0.1, completion: 0.4 },
+  "gpt-4o": { prompt: 2.5, completion: 10 },
+  "gpt-4o-mini": { prompt: 0.15, completion: 0.6 },
+  o1: { prompt: 15, completion: 60 },
+  o3: { prompt: 2, completion: 8 },
+  "o3-mini": { prompt: 1.1, completion: 4.4 },
+  "o4-mini": { prompt: 1.1, completion: 4.4 },
+  "gemini-2.5-pro": { prompt: 1.25, completion: 10 },
   "gemini-2.5-flash": { prompt: 0.3, completion: 2.5 },
   "gemini-2.5-flash-lite": { prompt: 0.1, completion: 0.4 },
 };
@@ -127,7 +144,7 @@ const PRICING_KEYS_DESC: string[] = Array.from(PRICING_MAP.keys()).sort(
 
 /**
  * Resolve a model's price: exact match first, then the longest matching prefix
- * (so dated/versioned ids like "claude-sonnet-4-20250514" map to the base
+ * (so dated/versioned ids like "claude-opus-5-6-20260401" map to the base
  * model), else null.
  */
 function resolvePrice(normalized: string): ModelPrice | null {
@@ -155,90 +172,107 @@ function estimateCost(model: string, promptTokens: number, completionTokens: num
 
 // ── Aggregation ─────────────────────────────────────────────────────────
 
+/** First of the given attributes that holds a whole number, else NULL. */
+function tokenCount(...names: string[]) {
+  const candidates = names.map((name) => {
+    const value = sql`t.attributes->>${name}::text`;
+    return sql`CASE WHEN ${value} ~ '^[0-9]{1,15}$' THEN (${value})::bigint END`;
+  });
+  return sql`COALESCE(${sql.join(candidates, sql`, `)})`;
+}
+
+/**
+ * Agent or workflow of a span. Model spans rarely name the workflow they run
+ * in, so fall back to the one named by another span of the same trace.
+ */
+function traceLabel(name: "mastra.agent" | "mastra.workflow") {
+  return sql`COALESCE(
+    t.attributes->>${name}::text,
+    (SELECT MIN(o.attributes->>${name}::text) FROM traces o
+      WHERE o.trace_id = t.trace_id AND o.project_id = t.project_id),
+    'unknown'
+  )`;
+}
+
 export async function getTokenUsage(params: TokenUsageParams): Promise<TokenUsageEntry[]> {
   const { projectId, from, to, groupBy } = params;
 
-  // Build the group key expression based on groupBy
-  let groupKeyExpr: string;
-  switch (groupBy) {
-    case "model":
-      // gen_ai.request.model stored in attributes JSON
-      groupKeyExpr = `COALESCE(attributes->>'gen_ai.request.model', attributes->>'model', 'unknown')`;
-      break;
-    case "agent":
-      groupKeyExpr = `COALESCE(attributes->>'mastra.agent', 'unknown')`;
-      break;
-    case "workflow":
-      groupKeyExpr = `COALESCE(attributes->>'mastra.workflow', 'unknown')`;
-      break;
-  }
+  const model = sql`COALESCE(
+    t.attributes->>'gen_ai.request.model',
+    t.attributes->>'gen_ai.response.model',
+    t.attributes->>'model',
+    'unknown'
+  )`;
+  const groupKey =
+    groupBy === "agent"
+      ? traceLabel("mastra.agent")
+      : groupBy === "workflow"
+        ? traceLabel("mastra.workflow")
+        : model;
 
-  const conditions = [
-    eq(traces.projectId, projectId),
-    // Match either the pre-stable names (`prompt_tokens` / `completion_tokens`)
-    // or the current OTel GenAI semconv names (`input_tokens` / `output_tokens`)
-    // so LangChain / LlamaIndex / OpenInference / raw OTLP spans are counted.
-    sql`(
-      CAST(COALESCE(NULLIF(attributes->>'gen_ai.usage.total_tokens', ''), '0') AS INTEGER) > 0
-      OR CAST(COALESCE(NULLIF(attributes->>'gen_ai.usage.prompt_tokens', ''), '0') AS INTEGER) > 0
-      OR CAST(COALESCE(NULLIF(attributes->>'gen_ai.usage.input_tokens', ''), '0') AS INTEGER) > 0
-      OR CAST(COALESCE(NULLIF(attributes->>'gen_ai.usage.completion_tokens', ''), '0') AS INTEGER) > 0
-      OR CAST(COALESCE(NULLIF(attributes->>'gen_ai.usage.output_tokens', ''), '0') AS INTEGER) > 0
-    )`,
-  ];
+  // Three spellings are in use: the current GenAI conventions, the names before
+  // them (`prompt_tokens`), and the plain names that Claude Code sends.
+  const prompt = tokenCount(
+    "gen_ai.usage.input_tokens",
+    "gen_ai.usage.prompt_tokens",
+    "input_tokens",
+  );
+  const completion = tokenCount(
+    "gen_ai.usage.output_tokens",
+    "gen_ai.usage.completion_tokens",
+    "output_tokens",
+  );
+  const total = tokenCount("gen_ai.usage.total_tokens");
 
-  if (from) conditions.push(gte(traces.createdAt, from));
-  if (to) conditions.push(lte(traces.createdAt, to));
+  const conditions = [projectId ? sql`t.project_id = ${projectId}` : sql`TRUE`];
+  if (from) conditions.push(sql`t.created_at >= ${from.toISOString()}::timestamp`);
+  if (to) conditions.push(sql`t.created_at <= ${to.toISOString()}::timestamp`);
 
+  // Grouped by model as well: an agent or workflow can use several models, and
+  // each has its own price.
   const rows = await db.execute(sql`
-    SELECT
-      ${sql.raw(groupKeyExpr)} AS group_key,
-      SUM(CAST(
-        COALESCE(
-          NULLIF(attributes->>'gen_ai.usage.prompt_tokens', ''),
-          NULLIF(attributes->>'gen_ai.usage.input_tokens', ''),
-          '0'
-        ) AS INTEGER
-      )) AS prompt_tokens,
-      SUM(CAST(
-        COALESCE(
-          NULLIF(attributes->>'gen_ai.usage.completion_tokens', ''),
-          NULLIF(attributes->>'gen_ai.usage.output_tokens', ''),
-          '0'
-        ) AS INTEGER
-      )) AS completion_tokens,
-      SUM(CAST(
-        COALESCE(
-          NULLIF(attributes->>'gen_ai.usage.total_tokens', ''),
-          CAST(COALESCE(NULLIF(attributes->>'gen_ai.usage.prompt_tokens', ''), '0') AS INTEGER)
-            + CAST(COALESCE(NULLIF(attributes->>'gen_ai.usage.input_tokens', ''), '0') AS INTEGER)
-            + CAST(COALESCE(NULLIF(attributes->>'gen_ai.usage.completion_tokens', ''), '0') AS INTEGER)
-            + CAST(COALESCE(NULLIF(attributes->>'gen_ai.usage.output_tokens', ''), '0') AS INTEGER),
-          '0'
-        ) AS INTEGER
-      )) AS total_tokens,
+    WITH spans AS (
+      SELECT ${groupKey} AS group_key, ${model} AS model,
+        COALESCE(${prompt}, 0) AS prompt, COALESCE(${completion}, 0) AS completion,
+        ${total} AS total
+      FROM traces t
+      WHERE ${sql.join(conditions, sql` AND `)}
+        AND (${prompt} > 0 OR ${completion} > 0 OR ${total} > 0)
+    )
+    SELECT group_key, model,
+      SUM(prompt) AS prompt_tokens,
+      SUM(completion) AS completion_tokens,
+      SUM(COALESCE(total, prompt + completion)) AS total_tokens,
       COUNT(*) AS request_count
-    FROM traces
-    WHERE ${sql.join(conditions, sql` AND `)}
-    GROUP BY group_key
-    ORDER BY total_tokens DESC
+    FROM spans
+    GROUP BY group_key, model
   `);
 
-  return castDbRows<Record<string, unknown>>(rows).map((row) => {
+  const groups = new Map<string, TokenUsageEntry>();
+  for (const row of castDbRows<Record<string, unknown>>(rows)) {
+    const key = String(row.group_key ?? "unknown");
     const promptTokens = Number(row.prompt_tokens ?? 0);
     const completionTokens = Number(row.completion_tokens ?? 0);
-    const totalTokens = Number(row.total_tokens ?? 0);
-    const groupKey = String(row.group_key ?? "unknown");
-
-    return {
-      groupKey,
+    const entry = groups.get(key) ?? {
+      groupKey: key,
+      promptTokens: 0,
+      completionTokens: 0,
+      totalTokens: 0,
+      estimatedCostUsd: 0,
+      requestCount: 0,
+    };
+    entry.promptTokens += promptTokens;
+    entry.completionTokens += completionTokens;
+    entry.totalTokens += Number(row.total_tokens ?? 0);
+    entry.estimatedCostUsd += estimateCost(
+      String(row.model ?? row.group_key ?? "unknown"),
       promptTokens,
       completionTokens,
-      totalTokens,
-      estimatedCostUsd: estimateCost(groupKey, promptTokens, completionTokens),
-      requestCount: Number(row.request_count ?? 0),
-    };
-  });
+    );
+    entry.requestCount += Number(row.request_count ?? 0);
+    groups.set(key, entry);
+  }
+  return [...groups.values()].sort((a, b) => b.totalTokens - a.totalTokens);
 }
 
 export { estimateCost };

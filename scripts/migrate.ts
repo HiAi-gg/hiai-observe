@@ -16,7 +16,7 @@
  * while 0001–0006 were hand-written — the journal migrator would silently skip
  * them and leave the schema incomplete.
  */
-import { readFile, readdir } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import postgres from "postgres";
 

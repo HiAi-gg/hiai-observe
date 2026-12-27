@@ -19,14 +19,14 @@ describe("MODEL_PRICING env override", () => {
   });
 
   it("overrides a built-in default price", async () => {
-    vi.stubEnv("MODEL_PRICING", JSON.stringify({ "gpt-4o": { prompt: 1, completion: 2 } }));
+    vi.stubEnv("MODEL_PRICING", JSON.stringify({ "gpt-6.2-sol": { prompt: 1, completion: 2 } }));
     const { estimateCost } = await import("../../src/mastra/token-aggregator.js");
-    expect(estimateCost("gpt-4o", 1_000_000, 1_000_000)).toBeCloseTo(3.0, 2);
+    expect(estimateCost("gpt-6.2-sol", 1_000_000, 1_000_000)).toBeCloseTo(3.0, 2);
   });
 
   it("ignores malformed MODEL_PRICING and keeps defaults", async () => {
     vi.stubEnv("MODEL_PRICING", "{not valid json");
     const { estimateCost } = await import("../../src/mastra/token-aggregator.js");
-    expect(estimateCost("gpt-4o", 1_000_000, 1_000_000)).toBeCloseTo(20.0, 2);
+    expect(estimateCost("gpt-6.2-sol", 1_000_000, 1_000_000)).toBeCloseTo(12.0, 2);
   });
 });

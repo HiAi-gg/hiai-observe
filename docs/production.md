@@ -4,82 +4,52 @@ This guide covers deploying HiAi Observe in production with proper security, TLS
 
 ## Prerequisites
 
-- Docker 24+ and Docker Compose v2
+- Docker with Compose 2.24 or newer
 - A domain name (for TLS) or internal network setup
 - `openssl` for key generation
 
-## 1. Generate Secrets
-
-Generate strong random values for all sensitive configuration:
+## 1. Create `.env`
 
 ```bash
-# API key (32 bytes hex — prefix with "ho_" for convention)
-API_KEY="ho_$(openssl rand -hex 24)"
-echo "Generated API key: $API_KEY"
+git clone https://github.com/HiAi-gg/hiai-observe.git && cd hiai-observe
 
-# PostgreSQL password
-DB_PASS="$(openssl rand -hex 24)"
-echo "Generated DB password: $DB_PASS"
-
-# Redis password
-REDIS_PASS="$(openssl rand -hex 24)"
-echo "Generated Redis password: $REDIS_PASS"
-
-# Notification encryption key (32 bytes hex)
-ENCRYPTION_KEY="$(openssl rand -hex 32)"
-echo "Generated encryption key: $ENCRYPTION_KEY"
+cat > .env <<EOF
+DOMAIN=observe.example.com
+DB_PASS=$(openssl rand -hex 24)
+REDIS_PASS=$(openssl rand -hex 24)
+HIAI_OBSERVE_API_KEY=ho_$(openssl rand -hex 24)
+ADMIN_API_KEY=$(openssl rand -hex 32)
+ENCRYPTION_KEY=$(openssl rand -hex 32)
+EOF
+chmod 600 .env
 ```
 
-**Save these values securely.** They cannot be recovered.
+Keep a copy of this file in a safe place. Without `ENCRYPTION_KEY`, saved notification credentials cannot be read.
 
-## 2. Configure Environment
+`DB_PASS` applies when the database is created. To change it later, change it in PostgreSQL first.
 
-Create `.env` from the template and fill in production values:
+To use your own PostgreSQL or Redis, add `OBSERVE_DATABASE_URL` or `OBSERVE_REDIS_URL`. See [configuration.md](configuration.md) for the rest.
+
+## 2. Choose how people sign in
+
+By default the dashboard asks for an API key. For email and password accounts, add:
 
 ```bash
-cp .env.example .env
+echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)" >> .env
 ```
 
-Required changes for production:
+**Create the first account right after the start.** Until it exists, anyone who opens the site can create it. After that, sign-up closes. Every account can manage the whole instance.
 
-| Variable | Production Value | Notes |
-|---|---|---|
-| `NODE_ENV` | `production` | Enables security warnings |
-| `DATABASE_URL` | `postgresql://observe:${DB_PASS}@postgres:5432/hiai_observe` | Use internal DNS, not localhost |
-| `REDIS_URL` | `redis://:${REDIS_PASS}@redis:6379` | Use internal DNS, not localhost |
-| `HIAI_OBSERVE_API_KEY` | Your generated key | Bootstrap admin project |
-| `ENCRYPTION_KEY` | Your generated key | Encrypts notification tokens at rest |
-| `CORS_ORIGIN` | `https://your-domain.com` | Restrict to your frontend origin |
+## 3. Start
 
-**Never commit `.env` to git.** Only `.env.example` is tracked.
-
-## 3. Production Docker Compose
-
-Use the production compose file which includes Caddy for TLS:
+Point the DNS record of `DOMAIN` at the server and open ports 80 and 443. Then:
 
 ```bash
-docker compose -f docker-compose.prod.yml up -d
+docker compose -f docker-compose.prod.yml up -d --wait
+curl -fsS https://observe.example.com/api/health
 ```
 
-This starts:
-- **app** — HiAi Observe on port 8001 (internal only)
-- **postgres** — PostgreSQL 18 with persistent volume
-- **redis** — Redis 8 with persistent volume
-- **caddy** — TLS termination + reverse proxy (ports 80/443)
-
-### First-time setup
-
-1. Set `DOMAIN` in `.env` or export it before starting:
-   ```bash
-   export DOMAIN=observe.yourdomain.com
-   ```
-
-2. Caddy auto-provisions a Let's Encrypt certificate on first request.
-
-3. Verify health:
-   ```bash
-   curl -fsS https://observe.yourdomain.com/health
-   ```
+This starts the app, PostgreSQL 18, Redis 8, a read-only Docker socket proxy, and Caddy, which gets a TLS certificate. Only Caddy publishes ports.
 
 ## 4. TLS and Reverse Proxy
 
@@ -114,19 +84,15 @@ If using nginx or another proxy instead of Caddy, ensure:
    add_header Referrer-Policy strict-origin-when-cross-origin;
    ```
 
-3. **Health check endpoint** — expose `/health` for uptime monitoring.
+3. **Health check endpoint** — expose `/api/health` for uptime monitoring.
 
 ## 5. Docker Socket Security
 
 HiAi Observe monitors Docker containers by reading the Docker socket. This is a **security-sensitive configuration**.
 
-### INFRA-01 Docker reader
+### Docker Socket Proxy
 
-Use the reviewed GHCR digest for both processes. Set `OBSERVE_DIGEST` to the immutable platform digest, `COOLIFY_RESOURCE_UUID` to the existing private service network name, and `DOCKER_SOCKET_GID` to the numeric group of the Docker socket. Keep both services off public ports. The Observe application has no host socket mount. The separate `docker-socket-proxy` service runs `bun /app/scripts/docker-reader.ts` with a read-only filesystem, no Linux capabilities, and the socket group. Treat that process as privileged. A read-only filesystem mount alone does not restrict Docker API operations.
-
-The reader matches the network address of the sole running Observe app in this service and uses only fixed GETs on the local socket. It exposes selected HiAI container identities, a non-streaming stats snapshot and bounded recent log streams. The reader strips commands, labels and network details from the inventory. It refuses unknown peers, arbitrary container IDs, inspect, log details and writes. The first log connection starts at the current second. Reconnection looks back at most five minutes.
-
-For upgrades, qualify the image on BUILD-01 and confirm the prior digest in GHCR. Update only the Observe app and its private reader in Coolify. Never start the obsolete database entries in a legacy service definition. Confirm that shared database and cache identities are unchanged, that anonymous callers cannot read logs, and that new rows arrive by full Docker ID. If the reader fails verification, stop just the reader, restore its prior configuration and keep collection disabled until resolved.
+HiAi Observe monitors containers through a read-only `tecnativa/docker-socket-proxy` service configured in `docker-compose.yml` and `docker-compose.prod.yml`. Only `CONTAINERS`, `EVENTS`, and `SYSTEM` GET endpoints are enabled (`POST=0`, `EXEC=0`, `IMAGES=0`, `NETWORKS=0`, etc.). Never expose port `2375` outside the internal Compose network.
 
 ### What HiAi Observe Uses the Socket For
 
@@ -136,37 +102,7 @@ For upgrades, qualify the image on BUILD-01 and confirm the prior digest in GHCR
 
 All operations are read-only. HiAi Observe never creates, stops, or modifies containers.
 
-## 6. Database Security
-
-### Change Default Passwords
-
-The default PostgreSQL password (`observe`) is insecure. Change it:
-
-```bash
-# Connect to PostgreSQL
-docker compose -f docker-compose.prod.yml exec postgres psql -U observe -d hiai_observe
-
-# Change password
-ALTER USER observe WITH PASSWORD 'your-new-secure-password';
-```
-
-Update `DATABASE_URL` in `.env` to match.
-
-### Redis Authentication
-
-Set a Redis password in `docker-compose.prod.yml`:
-
-```yaml
-redis:
-  command: redis-server --requirepass ${REDIS_PASS}
-```
-
-Update `REDIS_URL` in `.env` to include the password:
-```
-REDIS_URL=redis://:${REDIS_PASS}@redis:6379
-```
-
-### Backups
+## 6. Backups
 
 ```bash
 # PostgreSQL
@@ -207,20 +143,20 @@ HiAi Observe exposes its own metrics:
 
 ```bash
 # Health check
-curl -fsS https://observe.yourdomain.com/health
+curl -fsS https://observe.example.com/api/health
 
 # Prometheus metrics
-curl -fsS https://observe.yourdomain.com/metrics
+curl -fsS https://observe.example.com/metrics
 ```
 
-For self-monitoring, configure an external uptime check (e.g., cron job, Uptime Kuma, or Healthchecks.io) to ping `/health` every 60 seconds.
+For self-monitoring, configure an external uptime check (e.g., cron job, Uptime Kuma, or Healthchecks.io) to ping `/api/health` every 60 seconds.
 
 Set `HEALTH_PING_URL` in `.env` to enable external health pings.
 
-### HiAI dependency evidence
+### Dependency telemetry evidence
 
 - `hiai_observe_dependency_samples_total` measures telemetry received from each fixed source. Check this series before interpreting a zero error count.
-- `hiai_observe_dependency_failures_total` counts explicit HTTP 401, HTTP 502 and Redis NOPERM observations. OTLP uses accepted client spans with standard status attributes. The Docker log worker uses explicit HTTP status fields and known Redis ACL error shapes from HiAI service containers. The Observe rate limiter has a separate source for its own Redis ACL failures.
+- `hiai_observe_dependency_failures_total` counts explicit HTTP 401, HTTP 502 and Redis NOPERM observations. OTLP uses accepted client spans with standard status attributes. The Docker log worker uses explicit HTTP status fields and known Redis ACL error shapes from matching service containers. The Observe rate limiter has a separate source for its own Redis ACL failures.
 - Sources can report the same operation. Compare their rates separately. The counters reset with the process and do not imply that an uninstrumented dependency is healthy. They contain fixed labels only.
 - Docker discovery refreshes the existing stream set every 30 seconds. A failed discovery keeps active streams, and a replacement container includes its startup logs since the preceding successful discovery. The counters observe frames before log sampling; storage controls still apply to log contents. This does not start outbound dependency probes.
 
@@ -261,23 +197,23 @@ These settings reduce log worker memory usage by ~500x compared to defaults. The
 
 ## 10. Updating
 
+Read the upgrade notes in the [changelog](../CHANGELOG.md), then back up the database (section 6) and run:
+
 ```bash
-# Pull latest image
+git pull
 docker compose -f docker-compose.prod.yml pull
-
-# Restart with zero-downtime (Caddy handles the transition)
-docker compose -f docker-compose.prod.yml up -d
-
-# Verify
-curl -fsS https://observe.yourdomain.com/health
+docker compose -f docker-compose.prod.yml up -d --wait
+curl -fsS https://observe.example.com/api/health
 ```
+
+Migrations run when the app starts. The app is down for a few seconds. To go back, set `OBSERVE_IMAGE` to the previous image and start again.
 
 ## Security Checklist
 
-- [ ] Strong API key generated (`openssl rand -hex 24`)
-- [ ] PostgreSQL password changed from default
-- [ ] Redis password set
-- [ ] `DATABASE_URL` and `REDIS_URL` use internal DNS (not `localhost`)
+- [ ] API key, database password and Redis password are random
+- [ ] The first account exists, if you use `BETTER_AUTH_SECRET`
+- [ ] `BETTER_AUTH_ALLOW_SIGNUP` is not `true`
+- [ ] No project key is in a browser bundle
 - [ ] TLS configured via Caddy or reverse proxy
 - [ ] Docker socket mounted read-only or via socket proxy
 - [ ] `.env` is gitignored and never committed
@@ -301,7 +237,7 @@ If you see warnings about missing `REDIS_URL`, `HIAI_OBSERVE_API_KEY`, or weak k
 
 - Verify PostgreSQL and Redis are healthy: `docker compose -f docker-compose.prod.yml ps`
 - Check internal DNS resolution from the app container
-- Ensure `DATABASE_URL` uses service names (`postgres`, `redis`) not `localhost`
+- With your own database, check that `OBSERVE_DATABASE_URL` is reachable from inside the container; `localhost` there means the container
 
 ### Minimal Docker API profile for Observe
 
@@ -319,7 +255,3 @@ The collector accepts Docker's optional version prefix `/v<major>.<minor>`. Enfo
 The general-purpose `CONTAINERS=1` switch also admits inspect, archive, and export. Enforce the path allowlist in front of the Docker socket. Container inspect exposes `Config.Env`. Keep Docker list responses private because their summary includes command and label metadata. Observe selects the fields it needs from the list.
 
 Observe masks recognized credentials and environment dumps before new log records reach PostgreSQL or Redis and when retained logs are served. Keep secrets out of application logging at the source. Historical data at rest follows the existing retention policy.
-
-### Coolify reader startup
-
-Keep the explicit reader entrypoint and omit the Compose command field. Coolify rejects an empty command array when saving this service. The explicit entrypoint replaces the image command. Before applying the stack, check the normalized Compose model and confirm that the reader runs only the Bun reader script. After startup, verify discovery, bounded log reads, non-streaming stats, and new database samples over two collection cycles. A healthy API alone does not demonstrate collection.

@@ -54,7 +54,8 @@ export async function groupEventInTransaction(
   const fingerprint = buildFingerprint(event);
   const { service, node, mount, condition } = event.tags;
   const capacityRecurrence =
-    service === "hiai-capacity" && Boolean(node && mount) &&
+    service === "hiai-capacity" &&
+    Boolean(node && mount) &&
     (condition === "DISK_CRITICAL" || condition === "INODES_CRITICAL") &&
     fingerprint === ["hiai-capacity-v1", node, mount, condition].join("::");
   // Lock the row if it exists to prevent concurrent duplicate inserts

@@ -1,7 +1,7 @@
-import { randomUUID } from "node:crypto";
 import { Elysia, t } from "elysia";
 import { requireAdminKey } from "../lib/admin-auth.js";
 import { lookupProject } from "../lib/auth.js";
+import { resolveStaffSession } from "../lib/better-auth.js";
 import { logger } from "../lib/logger.js";
 import type { LogEntry } from "../monitoring/log-streamer.js";
 import { getRecentLogs, subscribeAllLogs, subscribeLogs } from "../store/log-pubsub.js";
@@ -13,8 +13,8 @@ interface WsClient {
   unsubscribes: Array<() => void>;
 }
 
+/** Keyed by `ws.id`: Elysia passes a new wrapper object to every handler call. */
 const clients = new Map<string, WsClient>();
-const wsToClientId = new WeakMap<object, string>();
 const pingIntervals = new Map<string, ReturnType<typeof setInterval>>();
 const MAX_WS_CLIENTS = 100;
 
@@ -71,12 +71,11 @@ export const logsWsPlugin = new Elysia().ws("/ws/logs", {
     // message after connect. We do NOT accept ?key=... in the query string
     // because it would be persisted in server logs, browser history, and
     // forwarded by intermediary proxies / load balancers.
-    const id = randomUUID();
+    const id = ws.id;
     const sendFn = (data: string) => ws.send(data);
 
     // Always defer auth to the first message
     clients.set(id, { ws: { send: sendFn }, projectId: "", admin: false, unsubscribes: [] });
-    wsToClientId.set(ws, id);
     startPing(id, sendFn);
     ws.send(
       JSON.stringify({
@@ -87,13 +86,22 @@ export const logsWsPlugin = new Elysia().ws("/ws/logs", {
   },
 
   async message(ws, body) {
-    const clientId = wsToClientId.get(ws);
-    if (!clientId) return;
+    const clientId = ws.id;
     const client = clients.get(clientId);
     if (!client) return;
 
     // Handle first-message auth (required — query string auth is no longer accepted)
     if (!client.projectId) {
+      if (body.action === "auth" && !body.key) {
+        // Browser signed in through Better Auth: use the cookie of the upgrade.
+        const staff = await resolveStaffSession(ws.data.request, { requireOrigin: true });
+        if (staff) {
+          client.projectId = "*";
+          client.admin = true;
+          ws.send(JSON.stringify({ type: "authenticated", projectId: "*", admin: true }));
+          return;
+        }
+      }
       if (body.action === "auth" && body.key) {
         const admin = requireAdminKey({ authorization: `Bearer ${body.key}` });
         if (admin.ok) {
@@ -147,7 +155,11 @@ export const logsWsPlugin = new Elysia().ws("/ws/logs", {
         });
         client.unsubscribes.push(unsub);
 
-        const recent = await getRecentLogs(body.containerId, 100);
+        const recent = (await getRecentLogs(body.containerId, 100)).filter(
+          (entry) =>
+            client.admin ||
+            (entry as LogEntry & { projectId?: string }).projectId === client.projectId,
+        );
         ws.send(JSON.stringify({ type: "recent", data: recent }));
       } catch (subErr) {
         ws.send(
@@ -186,8 +198,7 @@ export const logsWsPlugin = new Elysia().ws("/ws/logs", {
   },
 
   close(ws) {
-    const clientId = wsToClientId.get(ws);
-    if (!clientId) return;
+    const clientId = ws.id;
     const client = clients.get(clientId);
     if (client) {
       for (const unsub of client.unsubscribes) unsub();

@@ -1,7 +1,7 @@
 {
   "name": "@hiai-gg/hiai-observe",
-  "version": "0.2.3",
-  "description": "HiAi Observe — client SDK, CLI, MCP server, and Mastra exporter for the HiAi Observe observability platform.",
+  "version": "0.3.0",
+  "description": "HiAi Observe \u2014 client SDK, CLI, MCP server, and Mastra exporter for the HiAi Observe observability platform.",
   "type": "module",
   "license": "MIT",
   "repository": {
@@ -43,23 +43,27 @@
     "node": ">=18"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "zod": "4.6.7"
   },
   "peerDependencies": {
-    "@mastra/core": ">=1.16.0 <2.0.0"
+    "@mastra/core": ">=1.16.0 <2.0.0",
+    "@mastra/observability": ">=1.0.0 <2.0.0"
   },
   "peerDependenciesMeta": {
     "@mastra/core": {
       "optional": true
+    },
+    "@mastra/observability": {
+      "optional": true
     }
   },
   "devDependencies": {
-    "@mastra/core": "1.87.0",
-    "@mastra/observability": "1.24.4",
-    "@types/bun": "^1.4.1",
+    "@mastra/core": "1.91.0",
+    "@mastra/observability": "1.25.3",
+    "@types/bun": "^1.5.0",
     "@types/node": "^22.0.0",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   },
   "keywords": [
     "hiai",

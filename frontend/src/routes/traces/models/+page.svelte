@@ -1,22 +1,11 @@
 <script lang="ts">
-import { getTraces, type Trace } from "#lib/api.js";
+import { getTokenUsage, type TokenUsage } from "#lib/api.js";
 import PieChart from "#lib/components/PieChart.svelte";
 
 let loading = $state(true);
 let error = $state<string | null>(null);
-let traces = $state<Trace[]>([]);
+let modelData = $state<TokenUsage[]>([]);
 let timeRange = $state("7d");
-
-const MODEL_PRICES: Record<string, { prompt: number; completion: number }> = {
-  "gpt-4": { prompt: 0.03, completion: 0.06 },
-  "gpt-4o": { prompt: 0.005, completion: 0.015 },
-  "gpt-4o-mini": { prompt: 0.00015, completion: 0.0006 },
-  "gpt-3.5-turbo": { prompt: 0.0005, completion: 0.0015 },
-  "claude-3.5-sonnet": { prompt: 0.003, completion: 0.015 },
-  "claude-3-haiku": { prompt: 0.00025, completion: 0.00125 },
-  "gemini-1.5-pro": { prompt: 0.0035, completion: 0.0105 },
-  "gemini-1.5-flash": { prompt: 0.000075, completion: 0.0003 },
-};
 
 const CHART_COLORS = [
   "#3b82f6",
@@ -39,8 +28,8 @@ async function load(silent = false) {
   try {
     if (!silent) loading = true;
     error = null;
-    const result = await getTraces({ limit: 200, from: getTimeFrom() });
-    traces = result.traces || [];
+    const usage = await getTokenUsage("model", getTimeFrom());
+    modelData = usage.sort((a, b) => b.estimatedCostUsd - a.estimatedCostUsd);
   } catch (e) {
     error = e instanceof Error ? e.message : "Failed to load";
   } finally {
@@ -58,58 +47,13 @@ $effect(() => {
   return () => clearInterval(interval);
 });
 
-interface ModelRow {
-  model: string;
-  promptTokens: number;
-  completionTokens: number;
-  totalTokens: number;
-  estimatedCost: number;
-  traces: number;
-}
-
-const modelData = $derived.by(() => {
-  const map = new Map<
-    string,
-    { prompt: number; completion: number; total: number; traces: number }
-  >();
-  for (const t of traces) {
-    const attrs = (t as any).attributes || {};
-    const model = (attrs.model as string) || (t as any).model || "unknown";
-    const promptTokens = (attrs.prompt_tokens as number) || 0;
-    const completionTokens = (attrs.completion_tokens as number) || 0;
-    const total = t.tokens_used || promptTokens + completionTokens;
-
-    const entry = map.get(model) || { prompt: 0, completion: 0, total: 0, traces: 0 };
-    entry.prompt += promptTokens;
-    entry.completion += completionTokens;
-    entry.total += total;
-    entry.traces++;
-    map.set(model, entry);
-  }
-
-  const rows: ModelRow[] = [];
-  for (const [model, v] of map) {
-    const prices = MODEL_PRICES[model] || { prompt: 0.003, completion: 0.015 };
-    const cost = (v.prompt / 1000) * prices.prompt + (v.completion / 1000) * prices.completion;
-    rows.push({
-      model,
-      promptTokens: v.prompt,
-      completionTokens: v.completion,
-      totalTokens: v.total,
-      estimatedCost: Math.round(cost * 10000) / 10000,
-      traces: v.traces,
-    });
-  }
-  return rows.sort((a, b) => b.estimatedCost - a.estimatedCost);
-});
-
-const totalCost = $derived(modelData.reduce((sum, m) => sum + m.estimatedCost, 0));
+const totalCost = $derived(modelData.reduce((sum, m) => sum + m.estimatedCostUsd, 0));
 const totalTokens = $derived(modelData.reduce((sum, m) => sum + m.totalTokens, 0));
 
 const chartData = $derived(
   modelData.map((m, i) => ({
-    label: m.model,
-    value: m.estimatedCost || m.totalTokens,
+    label: m.groupKey,
+    value: m.estimatedCostUsd || m.totalTokens,
     color: CHART_COLORS[i % CHART_COLORS.length],
   })),
 );
@@ -121,7 +65,7 @@ const chartData = $derived(
   <div class="flex items-end justify-between">
     <div>
       <h1 class="text-2xl font-bold text-[var(--foreground)]">Model Cost Breakdown</h1>
-      <p class="mt-1 text-sm text-[var(--muted-foreground)]">Token usage and estimated costs by model</p>
+      <p class="mt-1 text-sm text-[var(--muted-foreground)]">Token usage and estimated cost by model, at public list prices</p>
     </div>
     <div class="flex gap-1">
       {#each ["24h", "7d", "30d"] as range (range)}
@@ -178,18 +122,18 @@ const chartData = $derived(
             <th class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-[var(--muted-foreground)]">Completion Tokens</th>
             <th class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-[var(--muted-foreground)]">Total</th>
             <th class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-[var(--muted-foreground)]">Est. Cost</th>
-            <th class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-[var(--muted-foreground)]">Traces</th>
+            <th class="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-[var(--muted-foreground)]">Calls</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-[var(--border)]">
-          {#each modelData as model (model.model)}
+          {#each modelData as model (model.groupKey)}
             <tr class="transition-colors hover:bg-[var(--primary)]/5">
-              <td class="px-4 py-3.5 font-medium text-[var(--foreground)]">{model.model}</td>
+              <td class="px-4 py-3.5 font-medium text-[var(--foreground)]">{model.groupKey}</td>
               <td class="px-4 py-3.5 text-right tabular-nums text-[var(--muted-foreground)]">{model.promptTokens.toLocaleString()}</td>
               <td class="px-4 py-3.5 text-right tabular-nums text-[var(--muted-foreground)]">{model.completionTokens.toLocaleString()}</td>
               <td class="px-4 py-3.5 text-right tabular-nums text-[var(--foreground)]">{model.totalTokens.toLocaleString()}</td>
-              <td class="px-4 py-3.5 text-right font-mono text-xs text-[var(--foreground)]">${model.estimatedCost.toFixed(4)}</td>
-              <td class="px-4 py-3.5 text-right tabular-nums text-[var(--muted-foreground)]">{model.traces}</td>
+              <td class="px-4 py-3.5 text-right font-mono text-xs text-[var(--foreground)]">${model.estimatedCostUsd.toFixed(4)}</td>
+              <td class="px-4 py-3.5 text-right tabular-nums text-[var(--muted-foreground)]">{model.requestCount}</td>
             </tr>
           {/each}
         </tbody>

@@ -1,15 +1,19 @@
 <script lang="ts">
 import { onMount } from "svelte";
-import { page } from "$app/state";
 import {
   createPublicSubscriber,
   getStatusPage,
+  getStatusPageHistory,
   type Incident,
   type StatusPageData,
 } from "#lib/api.js";
+import { page } from "$app/state";
+
+const DAYS = 30;
 
 let slug = $state(page.url.searchParams.get("slug") || "");
 let data = $state<StatusPageData | null>(null);
+let daily = $state<Map<string, Array<{ day: string; uptimePercent: number }>>>(new Map());
 let loading = $state(true);
 let error = $state<string | null>(null);
 let lastUpdated = $state<Date | null>(null);
@@ -26,8 +30,12 @@ async function loadStatus() {
   }
   try {
     error = null;
-    const res = await getStatusPage(slug);
-    data = res;
+    const [status, past] = await Promise.all([
+      getStatusPage(slug),
+      getStatusPageHistory(slug, DAYS),
+    ]);
+    data = status;
+    daily = new Map(past.history.map((m) => [m.monitorId, m.daily]));
     lastUpdated = new Date();
   } catch (e) {
     error = e instanceof Error ? e.message : "Failed to load status page";
@@ -69,22 +77,16 @@ async function handleSubscribe(e: SubmitEvent) {
   }
 }
 
-function generateBars(uptimePercent: number): Array<{ success: boolean; label: string }> {
-  const totalBars = 30;
-  const bars: Array<{ success: boolean; label: string }> = [];
-  const failedCount = Math.round(((100 - uptimePercent) / 100) * totalBars);
-
-  for (let i = 0; i < totalBars; i++) {
-    const isFailed =
-      failedCount > 0 &&
-      (failedCount === 1 ? i === totalBars - 5 : i % Math.floor(totalBars / failedCount) === 0) &&
-      bars.filter((b) => !b.success).length < failedCount;
-    bars.push({
-      success: !isFailed,
-      label: isFailed ? "Outage / Degraded" : "Operational",
-    });
-  }
-  return bars;
+/** One bar per UTC day, from recorded checks only: a day without checks stays grey. */
+function dayBars(monitorId: string) {
+  const byDay = new Map(daily.get(monitorId)?.map((d) => [d.day, d.uptimePercent]));
+  return Array.from({ length: DAYS }, (_, i) => {
+    const day = new Date(Date.now() - (DAYS - 1 - i) * 86_400_000).toISOString().slice(0, 10);
+    const uptime = byDay.get(day);
+    if (uptime === undefined) return { day, color: "bg-slate-200", label: `${day}: no data` };
+    const color = uptime >= 99.9 ? "bg-emerald-500" : uptime >= 95 ? "bg-amber-500" : "bg-rose-500";
+    return { day, color, label: `${day}: ${uptime}% uptime` };
+  });
 }
 
 function formatDuration(createdAt: string, resolvedAt?: string | null): string {
@@ -188,15 +190,15 @@ function formatDuration(createdAt: string, resolvedAt?: string | null): string {
             <div class="flex items-center justify-between">
               <h3 class="font-bold text-slate-900 text-lg truncate max-w-[70%]" title={monitor.name}>{monitor.name}</h3>
               <span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold
-                {monitor.lastCheck?.success ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}"
+                {!monitor.lastCheck ? 'bg-slate-100 text-slate-600' : monitor.lastCheck.success ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}"
               >
-                <span class="h-1.5 w-1.5 rounded-full {monitor.lastCheck?.success ? 'bg-emerald-500' : 'bg-rose-500'}"></span>
-                {monitor.lastCheck?.success ? 'Operational' : 'Outage'}
+                <span class="h-1.5 w-1.5 rounded-full {!monitor.lastCheck ? 'bg-slate-400' : monitor.lastCheck.success ? 'bg-emerald-500' : 'bg-rose-500'}"></span>
+                {!monitor.lastCheck ? 'No data yet' : monitor.lastCheck.success ? 'Operational' : 'Outage'}
               </span>
             </div>
 
             <div class="mt-6 flex items-baseline gap-2">
-              <span class="text-4xl font-extrabold tracking-tight text-slate-900">{(monitor.uptime24h || 100).toFixed(2)}%</span>
+              <span class="text-4xl font-extrabold tracking-tight text-slate-900">{monitor.uptime24h.toFixed(2)}%</span>
               <span class="text-xs font-medium text-slate-500">24h uptime</span>
             </div>
 
@@ -206,13 +208,8 @@ function formatDuration(createdAt: string, resolvedAt?: string | null): string {
                 <span>Today</span>
               </div>
               <div class="flex gap-[3px] h-8 items-end">
-                {#each generateBars(monitor.uptime24h || 100) as bar}
-                  <div
-                    class="flex-1 rounded-sm h-full transition-all hover:opacity-85"
-                    class:bg-emerald-500={bar.success}
-                    class:bg-amber-500={!bar.success}
-                    title={bar.label}
-                  ></div>
+                {#each dayBars(monitor.id) as bar (bar.day)}
+                  <div class="flex-1 rounded-sm h-full transition-all hover:opacity-85 {bar.color}" title={bar.label}></div>
                 {/each}
               </div>
             </div>
@@ -220,7 +217,7 @@ function formatDuration(createdAt: string, resolvedAt?: string | null): string {
             <div class="mt-4 flex items-center justify-between border-t border-slate-100 pt-4 text-xs text-slate-500">
               <span>Response Time</span>
               <span class="font-semibold text-slate-900">
-                {monitor.lastCheck?.response_time_ms ? `${monitor.lastCheck.response_time_ms}ms` : '—'}
+                {monitor.lastCheck?.responseTimeMs != null ? `${monitor.lastCheck.responseTimeMs}ms` : '—'}
               </span>
             </div>
           </div>
@@ -332,16 +329,16 @@ function formatDuration(createdAt: string, resolvedAt?: string | null): string {
           </button>
         </form>
         {#if subscribeSuccess}
-          <p class="mt-3 text-sm text-emerald-600 font-medium">✨ Successfully subscribed! You'll receive updates soon.</p>
+          <p class="mt-3 text-sm text-emerald-600 font-medium">Subscribed. You'll get an email when an incident changes.</p>
         {/if}
         {#if subscribeError}
-          <p class="mt-3 text-sm text-rose-600 font-medium">⚠️ {subscribeError}</p>
+          <p class="mt-3 text-sm text-rose-600 font-medium">{subscribeError}</p>
         {/if}
       </div>
     </section>
 
     <footer class="mt-24 border-t border-slate-200 pt-8 text-center text-xs text-slate-400 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-      <p>Powered by <a href="https://github.com/hiai-tools/hiai-observe" class="font-semibold text-slate-600 hover:text-slate-900 transition-colors">hiai-observe</a></p>
+      <p>Powered by <a href="https://github.com/HiAi-gg/hiai-observe" class="font-semibold text-slate-600 hover:text-slate-900 transition-colors">HiAi Observe</a></p>
       {#if lastUpdated}
         <p class="flex items-center justify-center gap-1.5">
           <span class="h-1.5 w-1.5 rounded-full bg-slate-300"></span>

@@ -207,25 +207,26 @@ describe("issues API", () => {
       { count: 6, status: "unresolved", expectedStatus: 409 },
       { count: 5, status: "ignored", expectedStatus: 409 },
       { count: 5, status: "resolved", expectedStatus: 200 },
-    ])("guards recovery against an issue in state $status at count $count", async ({
-      count, status, expectedStatus,
-    }) => {
-      mockSelectSequence([[mockIssue], [{ ...mockIssue, count, status }]]);
-      mockUpdate([]);
+    ])(
+      "guards recovery against an issue in state $status at count $count",
+      async ({ count, status, expectedStatus }) => {
+        mockSelectSequence([[mockIssue], [{ ...mockIssue, count, status }]]);
+        mockUpdate([]);
 
-      const res = await issuesPlugin.handle(
-        new Request(`http://localhost/api/issues/${UUID1}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ status: "resolved", expectedCount: 5 }),
-        }),
-      );
+        const res = await issuesPlugin.handle(
+          new Request(`http://localhost/api/issues/${UUID1}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ status: "resolved", expectedCount: 5 }),
+          }),
+        );
 
-      expect(res.status).toBe(expectedStatus);
-      const body = await res.json();
-      if (expectedStatus === 200) expect(body.count).toBe(5);
-      else expect(body.error).toBe("Issue changed before resolution");
-    });
+        expect(res.status).toBe(expectedStatus);
+        const body = await res.json();
+        if (expectedStatus === 200) expect(body.count).toBe(5);
+        else expect(body.error).toBe("Issue changed before resolution");
+      },
+    );
 
     it("returns 400 for invalid status", async () => {
       const res = await issuesPlugin.handle(

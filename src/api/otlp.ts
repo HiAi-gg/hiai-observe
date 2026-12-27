@@ -8,6 +8,8 @@ import {
   isProtobufContentType,
 } from "../ingestion/otlp-proto.js";
 import { lookupProject, resolveApiKey } from "../lib/auth.js";
+import { logger } from "../lib/logger.js";
+import { bodyErrorResponse, readBody } from "../lib/request-body.js";
 import { recordDependencyClientSpans } from "../monitoring/dependency-signals.js";
 import { insertLogs } from "../store/logs.js";
 import { insertTraces } from "../store/traces.js";
@@ -18,16 +20,25 @@ const MAX_ARRAY_LENGTH = 1000; // max spans/metrics per request
 // ── Zod schemas for OTLP JSON payloads ─────────────────────────────────
 // Based on OpenTelemetry Protocol specification (OTLP/HTTP JSON)
 
-const AnyValueSchema = z.object({
-  stringValue: z.string().optional(),
-  intValue: z.string().optional(),
-  doubleValue: z.number().optional(),
-  boolValue: z.boolean().optional(),
-});
+// The spec writes int64 as a string but requires receivers to accept numbers
+// too, and the OpenTelemetry JavaScript exporter sends numbers.
+const AnyValueSchema = z
+  .object({
+    stringValue: z.string().nullish(),
+    intValue: z.union([z.string(), z.number()]).nullish(),
+    doubleValue: z.union([z.number(), z.string()]).nullish(),
+    boolValue: z.boolean().nullish(),
+    arrayValue: z.unknown(),
+    kvlistValue: z.unknown(),
+    bytesValue: z.unknown(),
+  })
+  .partial();
+
+const NanosSchema = z.union([z.string(), z.number()]).transform(String);
 
 const KeyValueSchema = z.object({
   key: z.string(),
-  value: AnyValueSchema,
+  value: AnyValueSchema.nullish().transform((v) => v ?? {}),
 });
 
 const OTLPSpanSchema = z.object({
@@ -36,8 +47,8 @@ const OTLPSpanSchema = z.object({
   parentSpanId: z.string().optional(),
   name: z.string(),
   kind: z.union([z.string(), z.number()]).optional(),
-  startTimeUnixNano: z.string(),
-  endTimeUnixNano: z.string(),
+  startTimeUnixNano: NanosSchema,
+  endTimeUnixNano: NanosSchema,
   attributes: z.array(KeyValueSchema).optional(),
   status: z
     .object({
@@ -48,7 +59,7 @@ const OTLPSpanSchema = z.object({
   events: z
     .array(
       z.object({
-        timeUnixNano: z.string(),
+        timeUnixNano: NanosSchema,
         name: z.string(),
         attributes: z.array(KeyValueSchema).optional(),
       }),
@@ -57,7 +68,7 @@ const OTLPSpanSchema = z.object({
 });
 
 const OTLPResourceSchema = z.object({
-  attributes: z.array(KeyValueSchema),
+  attributes: z.array(KeyValueSchema).default([]),
 });
 
 const OTLPResourceSpanSchema = z.object({
@@ -67,11 +78,11 @@ const OTLPResourceSpanSchema = z.object({
       z.object({
         scope: z
           .object({
-            name: z.string(),
+            name: z.string().optional(),
             version: z.string().optional(),
           })
           .optional(),
-        spans: z.array(OTLPSpanSchema),
+        spans: z.array(OTLPSpanSchema).default([]),
       }),
     )
     .optional(),
@@ -82,10 +93,13 @@ const OTLPTracePayloadSchema = z.object({
 });
 
 const OTLPMetricDataPointSchema = z.object({
-  startTimeUnixNano: z.string().optional(),
-  timeUnixNano: z.string().optional(),
+  startTimeUnixNano: NanosSchema.optional(),
+  timeUnixNano: NanosSchema.optional(),
   asInt: z.union([z.number(), z.string()]).optional(),
   asDouble: z.union([z.number(), z.string()]).optional(),
+  attributes: z.array(KeyValueSchema).optional(),
+  count: z.union([z.number(), z.string()]).optional(),
+  sum: z.number().optional(),
 });
 
 const OTLPMetricSchema = z.object({
@@ -102,6 +116,11 @@ const OTLPMetricSchema = z.object({
       dataPoints: z.array(OTLPMetricDataPointSchema).optional(),
     })
     .optional(),
+  histogram: z
+    .object({
+      dataPoints: z.array(OTLPMetricDataPointSchema).optional(),
+    })
+    .optional(),
 });
 
 const OTLPResourceMetricSchema = z.object({
@@ -109,7 +128,7 @@ const OTLPResourceMetricSchema = z.object({
   scopeMetrics: z
     .array(
       z.object({
-        metrics: z.array(OTLPMetricSchema),
+        metrics: z.array(OTLPMetricSchema).default([]),
       }),
     )
     .optional(),
@@ -120,8 +139,8 @@ const OTLPMetricPayloadSchema = z.object({
 });
 
 const OTLPLogRecordSchema = z.object({
-  timeUnixNano: z.string().optional(),
-  observedTimeUnixNano: z.string().optional(),
+  timeUnixNano: NanosSchema.optional(),
+  observedTimeUnixNano: NanosSchema.optional(),
   severityNumber: z.union([z.number(), z.string()]).optional(),
   severityText: z.string().optional(),
   body: AnyValueSchema.optional(),
@@ -137,7 +156,7 @@ const OTLPResourceLogSchema = z.object({
       z.object({
         scope: z
           .object({
-            name: z.string(),
+            name: z.string().optional(),
             version: z.string().optional(),
           })
           .optional(),
@@ -257,6 +276,19 @@ async function authorizeRequest(
   return { ok: true, projectId: project.projectId };
 }
 
+function ingestFailure(err: unknown, set: { status?: number | string }): { error: string } {
+  const bodyError = bodyErrorResponse(err);
+  if (bodyError) {
+    set.status = bodyError.status;
+    return { error: bodyError.error };
+  }
+  // A failed query prints its parameters, which here are the caller's telemetry.
+  const cause = err instanceof Error && err.cause ? err.cause : err;
+  logger.error("OTLP ingest failed", { error: String(cause).slice(0, 300) });
+  set.status = 500;
+  return { error: "Internal error" };
+}
+
 // ── Routes ────────────────────────────────────────────────────────────
 
 export const otlpRoutes = new Elysia({ prefix: "/v1" })
@@ -265,18 +297,13 @@ export const otlpRoutes = new Elysia({ prefix: "/v1" })
     "/traces",
     async ({ request, headers, set }) => {
       try {
-        // Read raw body once — both JSON and protobuf branches consume bytes.
-        const buf = new Uint8Array(await request.arrayBuffer());
-        if (buf.byteLength > MAX_BODY_BYTES) {
-          set.status = 413;
-          return { error: "Payload too large", detail: "Max size: 5MB" };
-        }
-
         const auth = await authorizeRequest(headers);
         if (!auth.ok) {
           set.status = auth.status;
           return { error: auth.error };
         }
+
+        const buf = await readBody(request, MAX_BODY_BYTES);
 
         const contentType = headers["content-type"] ?? "";
         const useProto = isProtobufContentType(contentType);
@@ -327,9 +354,8 @@ export const otlpRoutes = new Elysia({ prefix: "/v1" })
 
         // OTLP expects empty 200 on success
         return {};
-      } catch (_err) {
-        set.status = 500;
-        return { error: "Internal error" };
+      } catch (err) {
+        return ingestFailure(err, set);
       }
     },
     {
@@ -342,17 +368,13 @@ export const otlpRoutes = new Elysia({ prefix: "/v1" })
     "/metrics",
     async ({ request, headers, set }) => {
       try {
-        const buf = new Uint8Array(await request.arrayBuffer());
-        if (buf.byteLength > MAX_BODY_BYTES) {
-          set.status = 413;
-          return { error: "Payload too large", detail: "Max size: 5MB" };
-        }
-
         const auth = await authorizeRequest(headers);
         if (!auth.ok) {
           set.status = auth.status;
           return { error: auth.error };
         }
+
+        const buf = await readBody(request, MAX_BODY_BYTES);
 
         const contentType = headers["content-type"] ?? "";
         const useProto = isProtobufContentType(contentType);
@@ -401,9 +423,8 @@ export const otlpRoutes = new Elysia({ prefix: "/v1" })
         }
 
         return {};
-      } catch (_err) {
-        set.status = 500;
-        return { error: "Internal error" };
+      } catch (err) {
+        return ingestFailure(err, set);
       }
     },
     {
@@ -416,17 +437,13 @@ export const otlpRoutes = new Elysia({ prefix: "/v1" })
     "/logs",
     async ({ request, headers, set }) => {
       try {
-        const buf = new Uint8Array(await request.arrayBuffer());
-        if (buf.byteLength > MAX_BODY_BYTES) {
-          set.status = 413;
-          return { error: "Payload too large", detail: "Max size: 5MB" };
-        }
-
         const auth = await authorizeRequest(headers);
         if (!auth.ok) {
           set.status = auth.status;
           return { error: auth.error };
         }
+
+        const buf = await readBody(request, MAX_BODY_BYTES);
 
         const contentType = headers["content-type"] ?? "";
         const useProto = isProtobufContentType(contentType);
@@ -474,9 +491,8 @@ export const otlpRoutes = new Elysia({ prefix: "/v1" })
         }
 
         return {};
-      } catch (_err) {
-        set.status = 500;
-        return { error: "Internal error" };
+      } catch (err) {
+        return ingestFailure(err, set);
       }
     },
     {

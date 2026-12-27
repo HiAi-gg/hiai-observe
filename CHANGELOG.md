@@ -7,6 +7,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-27
+
+This release makes the integrations work with real SDKs, adds MCP over HTTP and plugins for Claude Code and Codex, and closes several gaps between projects. **Read the upgrade notes first if you use Docker Compose.**
+
+### Upgrade
+
+- `docker-compose.yml` now starts its own PostgreSQL and Redis and **ignores `DATABASE_URL` and `REDIS_URL` from `.env`**. To keep your existing database, copy those two values to `OBSERVE_DATABASE_URL` and `OBSERVE_REDIS_URL`. Without this, Observe starts with an empty database; your old data stays where it was.
+- `docker-compose.prod.yml` needs `DOMAIN`, `DB_PASS` and `REDIS_PASS`. It no longer needs `OBSERVE_DIGEST`; set `OBSERVE_IMAGE` to pin an image.
+- The default port binding is `127.0.0.1`. Set `OBSERVE_BIND=0.0.0.0` to expose it.
+- Migrations run at startup. Back up the database before you update.
+
+### Added
+
+- MCP over HTTP at `/api/mcp`: 21 read-only tools, no installation.
+- Plugins for Claude Code and Codex, with a skill that tells the agent when to check Observe.
+- 12 more MCP tools, among them single traces, events, search, releases and incidents. `HIAI_OBSERVE_MCP_WRITE=true` adds a tool that updates issues.
+- Sentry transactions, spans and structured logs. Any number works as the project in the DSN.
+- Compressed request bodies (gzip, deflate, br, zstd) on all ingestion endpoints.
+- Host selector on the Infrastructure page. The host agent reports real memory and disk totals.
+- Public status pages show the real uptime of each of the last 30 days.
+- Optional staff sign-in: first-account setup, sign-out, sign-up that closes after the first account, and `GET /api/auth/mode`.
+- `HIAI_OBSERVE_URL` and `HIAI_OBSERVE_API_KEY` work for the host agent as they do for the CLI and MCP. The old names still work.
+- `latestCheck` in `GET /api/monitors`; `daily` in `GET /api/status/:slug/history`.
+- OpenAPI spec covers every public route, and a test keeps it that way.
+
+### Changed
+
+- Prices and examples use current models. Old models keep their prices.
+- `docker compose up` works from a clean clone, with a published image.
+- Dashboard uses `@hiai-gg/hiai-ui` 1.9.0 and hiai-sdk 1.8.1.
+- `GET /api/traces/stats` no longer requires `projectId`.
+- The CLI uses the typed client; `trace <traceId>` shows a whole trace.
+
+### Fixed
+
+- OTLP protobuf from real SDKs: numbers and booleans were stored as empty strings, times as 1970, and metrics were misread. The schema now comes from the official definitions.
+- AI cost and token endpoints returned 500.
+- Sentry SDK events with a numeric project, and most envelope items, were rejected or lost.
+- Mastra exporter did not send the attributes that the workflow and agent pages read.
+- Live logs never reached the browser. Log levels are now normalized, so `WARNING` counts as `warn`.
+- Source map upload failed in the container. Compose keeps the files in a volume.
+- The host agent stopped after one report and sent the memory of its own process.
+- Status pages showed invented history and 100% for a service that was down.
+- Stack traces, token counts, chart order, log order and totals in the dashboard.
+
+### Security
+
+- Live logs, log volume, pushed hosts and GPU metrics are limited to the project of the key. Before this release, any project key could read those of other projects.
+- Public status pages no longer return monitor URLs.
+- MCP answers leave out the credentials, headers and body of monitors.
+- Request bodies have a size limit after decompression.
+
 ## [0.2.5] - 2026-12-27
 
 ### Changed

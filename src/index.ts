@@ -19,6 +19,7 @@ import { issuesPlugin } from "./api/issues.js";
 import { logsPlugin } from "./api/logs.js";
 import { logsWsPlugin } from "./api/logs-ws.js";
 import { maintenanceRoutes } from "./api/maintenance.js";
+import { mcpRoutes } from "./api/mcp.js";
 import { monitorsPlugin } from "./api/monitors.js";
 import { notificationsRoutes } from "./api/notifications.js";
 import { otlpRoutes } from "./api/otlp.js";
@@ -36,6 +37,7 @@ import { teamRoutes } from "./api/team.js";
 import { tenantHealthPlugin } from "./api/tenant-health.js";
 import { tracesRoutes } from "./api/traces.js";
 import { adminKeyFromRequest } from "./lib/admin-auth.js";
+import { resolveStaffSession } from "./lib/better-auth.js";
 import { ensureBootstrapProject } from "./lib/bootstrap.js";
 import { config, formatConfigSummary, summarizeConfig } from "./lib/config.js";
 import { badRequest, internal, notFound } from "./lib/errors.js";
@@ -144,6 +146,8 @@ if (config.NODE_ENV === "production") {
   }
 }
 
+const dispatch = (request: Request): Promise<Response> => app.handle(request);
+
 const app = new Elysia()
   .use(requestIdPlugin)
   .use(secureHeadersPlugin)
@@ -154,6 +158,12 @@ const app = new Elysia()
       return { projectId: undefined as string | undefined, isAdmin: true };
     }
     const projectId = await resolveProjectId(request);
+    if (!projectId && !request.headers.get("authorization") && !request.headers.get("x-api-key")) {
+      const staff = await resolveStaffSession(request);
+      if (staff) {
+        return { projectId: undefined as string | undefined, isAdmin: true };
+      }
+    }
     return { projectId, isAdmin: false };
   })
   .onBeforeHandle(authGuard)
@@ -197,6 +207,7 @@ const app = new Elysia()
   .use(fingerprintRulesPlugin)
   .use(subscribersPlugin)
   .use(tenantHealthPlugin)
+  .use(mcpRoutes(dispatch))
   .use(openapiRoutes)
   .onRequest(async ({ request, set }) => {
     const denied = await gateStaffUi(request);

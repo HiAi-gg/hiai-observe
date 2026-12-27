@@ -19,12 +19,14 @@ const connectionString =
  * (`unrecognized configuration parameter "host"`). When the URL query host is
  * a unix socket directory, connect with `path` and do not pass that URL.
  */
-function unixSocketClientOptions(url: string): {
-  path: string;
-  user: string;
-  database: string;
-  pass: string;
-} | undefined {
+function unixSocketClientOptions(url: string):
+  | {
+      path: string;
+      user: string;
+      database: string;
+      pass: string;
+    }
+  | undefined {
   try {
     const parsed = new URL(url);
     const host = parsed.searchParams.get("host");

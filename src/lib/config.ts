@@ -44,10 +44,12 @@ const ConfigSchema = z.object({
   OBSERVE_CAPACITY_RECOVERY_PROJECT_ID: z.uuid().optional(),
   /** Exact internal origins uptime monitors may reach, comma-separated. Everything else internal stays blocked. */
   OBSERVE_INTERNAL_MONITOR_ORIGINS: z.string().max(5_000).optional(),
-  /** Staff UI Better Auth (same system as Admin/Post/Kit). Optional in tests. */
+  /** Staff UI Better Auth (optional; when unset, UI uses API-key mode). */
   BETTER_AUTH_SECRET: z.string().min(32).optional(),
   BETTER_AUTH_URL: z.string().url().default("http://localhost:8001"),
   BETTER_AUTH_TRUSTED_ORIGINS: z.string().optional(),
+  /** Set to "true" to keep public sign-up open after the first admin account is created. */
+  BETTER_AUTH_ALLOW_SIGNUP: z.string().optional(),
 
   // ── Plugin / host integration ────────────────────────────────────────────
   /** URL for the observe backend when consumed via the plugin proxy. */

@@ -6,9 +6,10 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-const SKIP = ["/api", "/v1", "/ws", "/metrics", "/embed", "/status", "/health"];
+const SKIP = ["/api", "/v1", "/ws", "/metrics", "/embed", "/health"];
 
 function shouldSkip(pathname: string): boolean {
+  if (pathname.startsWith("/status/")) return true;
   return SKIP.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 }
 

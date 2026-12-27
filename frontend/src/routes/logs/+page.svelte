@@ -1,5 +1,6 @@
 <script lang="ts">
 import {
+  authedFetch,
   createSavedSearch,
   deleteSavedSearch,
   getLogStats,
@@ -12,12 +13,13 @@ import {
   type LogVolumeBucket,
   logTraceReference,
   type SavedSearch,
+  toLogEntry,
 } from "#lib/api.js";
 import AnsiText from "#lib/components/AnsiText.svelte";
 import LiveIndicator from "#lib/components/LiveIndicator.svelte";
-import { apiKey } from "#lib/stores.svelte.js";
+import { currentProject } from "#lib/stores.svelte.js";
 import { debounce, highlightJson, isJson, isStackTrace, stripAnsi } from "#lib/utils.js";
-import { wsManager } from "#lib/ws.js";
+import { streamLogs } from "#lib/ws.js";
 import { resolve } from "$app/paths";
 
 const MAX_LIVE_LOGS = 1000;
@@ -76,7 +78,7 @@ async function load() {
       logs = [];
       total = 0;
     } else {
-      logs = result.data.logs;
+      logs = result.data.logs.reverse(); // newest at the bottom
       total = result.data.total;
     }
     oldestLoaded = logs.length < PAGE_SIZE;
@@ -102,7 +104,7 @@ async function loadOlder() {
     const result = await getLogs(params as any);
     const older = result.data.logs;
     if (older.length < PAGE_SIZE) oldestLoaded = true;
-    logs = [...logs, ...older];
+    logs = [...older.reverse(), ...logs];
   } catch (e) {
     error = e instanceof Error ? e.message : "Failed to load older logs";
   } finally {
@@ -188,14 +190,15 @@ function ansiToHtml(text: string): string {
 }
 
 function onWsMessage(data: unknown) {
+  const entry = toLogEntry(data as Record<string, unknown>);
+  if (currentProject.current && entry.projectId && entry.projectId !== currentProject.current)
+    return;
+  if (containerFilter && entry.container !== containerFilter) return;
+  if (levelFilter && entry.level !== levelFilter) return;
   if (paused) {
     newCount++;
     return;
   }
-
-  const entry = data as LogEntry;
-  if (containerFilter && entry.container !== containerFilter) return;
-  if (levelFilter && entry.level !== levelFilter) return;
 
   logs = [...logs, entry].slice(-MAX_LIVE_LOGS);
   total += 1;
@@ -216,41 +219,12 @@ $effect(() => {
   loadVolume();
   loadSavedSearches();
 
-  const key = apiKey.current;
-  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-  const ws = new WebSocket(`${proto}//${window.location.host}/ws/logs`);
-
-  ws.onopen = () => {
-    ws.send(JSON.stringify({ action: "auth", key }));
-  };
-
-  ws.onmessage = (event) => {
-    try {
-      const msg = JSON.parse(event.data as string) as {
-        type?: string;
-        data?: unknown;
-        error?: string;
-      };
-      if (msg.type === "authenticated") {
-        connected = true;
-        if (containerFilter) {
-          ws.send(JSON.stringify({ action: "subscribe", containerId: containerFilter }));
-        } else {
-          ws.send(JSON.stringify({ action: "subscribe_all" }));
-        }
-        return;
-      }
-      if (msg.type === "log" || msg.type === "recent") {
-        onWsMessage(msg.data ?? msg);
-        return;
-      }
-      if (msg.type === "ping") return;
-    } catch {}
-  };
-
-  ws.onerror = () => {
-    connected = false;
-  };
+  const stopStream = streamLogs({
+    onEntry: onWsMessage,
+    onState: (state) => {
+      connected = state;
+    },
+  });
 
   let refreshInterval: ReturnType<typeof setInterval> | null = null;
   if (autoRefresh) {
@@ -262,7 +236,7 @@ $effect(() => {
   const volumeInterval = setInterval(loadVolume, 60_000);
 
   return () => {
-    ws.close();
+    stopStream();
     clearInterval(volumeInterval);
     if (refreshInterval) clearInterval(refreshInterval);
   };
@@ -279,14 +253,15 @@ function onSearch(e: Event) {
 }
 
 function levelColor(level: string) {
-  if (level === "error") return "text-[var(--destructive)]";
+  if (level === "error" || level === "fatal") return "text-[var(--destructive)]";
   if (level === "warn") return "text-[var(--warning)]";
   if (level === "info") return "text-[var(--info)]";
   return "text-[var(--muted-foreground)]";
 }
 
 function levelBg(level: string) {
-  if (level === "error") return "bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)]";
+  if (level === "error" || level === "fatal")
+    return "bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)]";
   if (level === "warn") return "bg-[color-mix(in_oklch,var(--warning)_18%,transparent)]";
   return "";
 }
@@ -368,11 +343,8 @@ async function removeSavedSearch(id: string) {
 
 async function downloadLogs() {
   const url = getLogsDownloadUrl({ container: containerFilter, level: levelFilter, format: "csv" });
-  const key = apiKey.current;
-  const headers = new Headers();
-  if (key) headers.set("Authorization", `Bearer ${key}`);
   try {
-    const res = await fetch(url, { headers });
+    const res = await authedFetch(url);
     if (!res.ok) {
       error = `Download failed: HTTP ${res.status}`;
       return;
@@ -434,7 +406,7 @@ function jumpToTime(time: string) {
   else if (searchQuery) params.search = searchQuery;
   getLogs(params as any)
     .then((result) => {
-      logs = result.data.logs;
+      logs = result.data.logs.reverse();
       total = result.data.total;
       oldestLoaded = logs.length < PAGE_SIZE;
     })
@@ -725,7 +697,7 @@ function formatBucketLabel(time: string): string {
       <div class="flex flex-col items-center justify-center py-20">
         <svg class="mb-4 h-12 w-12 text-[var(--muted-foreground)] opacity-40" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
         <p class="text-sm font-medium text-[var(--muted-foreground)]">No logs found</p>
-        <p class="mt-1 text-xs text-[var(--muted-foreground)]">Check that Docker containers are running and the socket is mounted</p>
+        <p class="mt-1 text-xs text-[var(--muted-foreground)]">Send logs over OTLP, or give Observe access to Docker to collect container logs</p>
       </div>
     {:else}
       <!-- Load older button -->

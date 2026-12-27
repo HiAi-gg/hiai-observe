@@ -1,6 +1,6 @@
 <script lang="ts">
 import StatusBadge from "#lib/adapters/StatusBadgeAdapter.svelte";
-import { getTrace, type TraceDetail, type TraceSpan } from "#lib/api.js";
+import { getTrace, spanModel, spanTokens, type TraceDetail, type TraceSpan } from "#lib/api.js";
 import { formatDuration } from "#lib/utils.js";
 import { page } from "$app/state";
 
@@ -94,11 +94,7 @@ const orderedSpans = $derived(trace ? buildSpanTree(trace.spans, trace.start_tim
 const totalDuration = $derived(trace?.duration_ms ?? 0);
 
 const totalTokens = $derived(
-  trace?.spans.reduce((sum, s) => {
-    const attrs = s.attributes as Record<string, unknown> | null | undefined;
-    const t = attrs?.tokens;
-    return sum + (typeof t === "number" ? t : 0);
-  }, 0) ?? 0,
+  trace?.spans.reduce((sum, s) => sum + spanTokens(s.attributes), 0) ?? 0,
 );
 
 // Token breakdown by model
@@ -106,9 +102,8 @@ const tokensByModel = $derived.by(() => {
   if (!trace) return [];
   const map = new Map<string, number>();
   for (const s of trace.spans) {
-    const attrs = s.attributes as Record<string, unknown> | null | undefined;
-    const model = (attrs?.model as string | undefined) ?? "unknown";
-    const tokens = typeof attrs?.tokens === "number" ? attrs.tokens : 0;
+    const model = spanModel(s.attributes);
+    const tokens = spanTokens(s.attributes);
     if (tokens > 0) map.set(model, (map.get(model) ?? 0) + tokens);
   }
   return Array.from(map.entries()).sort((a, b) => b[1] - a[1]);
@@ -189,15 +184,15 @@ const tokensByModel = $derived.by(() => {
         {:else}
           <!-- Time ruler -->
           <div class="flex items-center border-b border-[var(--border)] bg-[var(--accent)]/30 px-4 py-1">
-            <div class="w-52 shrink-0"></div>
+            <div class="w-32 shrink-0 sm:w-52"></div>
             <div class="flex flex-1 justify-between text-[10px] text-[var(--muted-foreground)] tabular-nums">
               <span>0ms</span>
-              <span>{formatDuration(totalDuration * 0.25)}</span>
-              <span>{formatDuration(totalDuration * 0.5)}</span>
-              <span>{formatDuration(totalDuration * 0.75)}</span>
+              <span class="hidden sm:inline">{formatDuration(totalDuration * 0.25)}</span>
+              <span class="hidden sm:inline">{formatDuration(totalDuration * 0.5)}</span>
+              <span class="hidden sm:inline">{formatDuration(totalDuration * 0.75)}</span>
               <span>{formatDuration(totalDuration)}</span>
             </div>
-            <div class="w-20 shrink-0"></div>
+            <div class="w-14 shrink-0 sm:w-20"></div>
           </div>
 
           <div class="divide-y divide-[var(--border)]/50">
@@ -209,7 +204,7 @@ const tokensByModel = $derived.by(() => {
                 onclick={() => selectedSpan = selectedSpan?.span_id === span.span_id ? null : span}
               >
                 <!-- Span name -->
-                <div class="w-52 shrink-0 truncate pr-3" style="padding-left: {span.depth * 16}px">
+                <div class="w-32 shrink-0 truncate pr-3 sm:w-52" style="padding-left: {span.depth * 16}px">
                   <div class="flex items-center gap-1.5">
                     <span class="inline-block h-2 w-2 shrink-0 rounded-full {spanColor(span.status)}"></span>
                     <span class="truncate text-xs font-medium text-[var(--foreground)]" title={span.name}>{span.name}</span>
@@ -227,7 +222,7 @@ const tokensByModel = $derived.by(() => {
                 </div>
 
                 <!-- Duration -->
-                <span class="w-20 shrink-0 text-right text-xs tabular-nums text-[var(--muted-foreground)]">{formatDuration(span.durationMs)}</span>
+                <span class="w-14 shrink-0 sm:w-20 text-right text-xs tabular-nums text-[var(--muted-foreground)]">{formatDuration(span.durationMs)}</span>
               </button>
             {/each}
           </div>

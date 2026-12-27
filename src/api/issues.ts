@@ -18,14 +18,23 @@ export const issuesPlugin = new Elysia({ prefix: "/api" })
         set.status = read.status;
         return { error: read.error };
       }
-      const scope = read ? { projectId: read.query.projectId, admin: false } : await applyScope({
-        request,
-        query: query as Record<string, unknown>,
-        set,
-      });
+      const scope = read
+        ? { projectId: read.query.projectId, admin: false }
+        : await applyScope({
+            request,
+            query: query as Record<string, unknown>,
+            set,
+          });
       if (!isScope(scope)) return scope;
 
-      const { status, search, environment, level, limit = "50", offset = "0" } = read?.query ?? query;
+      const {
+        status,
+        search,
+        environment,
+        level,
+        limit = "50",
+        offset = "0",
+      } = read?.query ?? query;
       const lim = parseLimit(limit);
       const off = parseOffset(offset);
 
@@ -44,14 +53,16 @@ export const issuesPlugin = new Elysia({ prefix: "/api" })
 
       const where = conditions.length > 0 ? and(...conditions) : undefined;
 
-      const list = read ? db.select({
-        id: issues.id,
-        projectId: issues.projectId,
-        status: issues.status,
-        count: issues.count,
-        lastSeen: issues.lastSeen,
-        fingerprint: issues.fingerprint,
-      }) : db.select();
+      const list = read
+        ? db.select({
+            id: issues.id,
+            projectId: issues.projectId,
+            status: issues.status,
+            count: issues.count,
+            lastSeen: issues.lastSeen,
+            fingerprint: issues.fingerprint,
+          })
+        : db.select();
       const [rows, total] = await Promise.all([
         list.from(issues).where(where).orderBy(desc(issues.lastSeen)).limit(lim).offset(off),
         db.select({ value: count() }).from(issues).where(where),
@@ -155,20 +166,30 @@ export const issuesPlugin = new Elysia({ prefix: "/api" })
       }
 
       const expectedCount = body.expectedCount;
-      if (expectedCount !== undefined && (body.status !== "resolved" || body.assignedTo !== undefined)) {
+      if (
+        expectedCount !== undefined &&
+        (body.status !== "resolved" || body.assignedTo !== undefined)
+      ) {
         set.status = 400;
         return { error: "expectedCount is only supported when resolving an issue" };
       }
-      const condition = expectedCount === undefined
-        ? eq(issues.id, params.id)
-        : and(eq(issues.id, params.id), eq(issues.projectId, existing[0].projectId),
-              eq(issues.count, expectedCount), eq(issues.status, "unresolved"));
+      const condition =
+        expectedCount === undefined
+          ? eq(issues.id, params.id)
+          : and(
+              eq(issues.id, params.id),
+              eq(issues.projectId, existing[0].projectId),
+              eq(issues.count, expectedCount),
+              eq(issues.status, "unresolved"),
+            );
       const updated = await db.update(issues).set(updateData).where(condition).returning();
 
       if (!updated[0] && expectedCount !== undefined) {
-        const [latest] = await db.select().from(issues).where(
-          and(eq(issues.id, params.id), eq(issues.projectId, existing[0].projectId)),
-        ).limit(1);
+        const [latest] = await db
+          .select()
+          .from(issues)
+          .where(and(eq(issues.id, params.id), eq(issues.projectId, existing[0].projectId)))
+          .limit(1);
         if (latest?.status === "resolved" && latest.count === expectedCount) return latest;
         set.status = latest ? 409 : 404;
         return { error: latest ? "Issue changed before resolution" : "Issue not found" };

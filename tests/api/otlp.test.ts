@@ -1,6 +1,6 @@
 import protobuf from "protobufjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { OTLP_PROTO_SCHEMA_JSON } from "../../src/ingestion/otlp-proto-schema.js";
+import schema from "../../src/ingestion/otlp-proto-schema.json";
 
 const UUID = "550e8400-e29b-41d4-a716-446655440000";
 
@@ -84,7 +84,7 @@ const { otlpRoutes } = await import("../../src/api/otlp.js");
 // the decoder loads. This gives us real binary wire-format input — not
 // synthetic bytes — so the decoder is exercised end-to-end.
 
-const root = protobuf.Root.fromJSON(JSON.parse(OTLP_PROTO_SCHEMA_JSON));
+const root = protobuf.Root.fromJSON(schema as protobuf.INamespace);
 const TracesData = root.lookupType("opentelemetry.proto.trace.v1.TracesData");
 const MetricsData = root.lookupType("opentelemetry.proto.metrics.v1.MetricsData");
 const LogsData = root.lookupType("opentelemetry.proto.logs.v1.LogsData");

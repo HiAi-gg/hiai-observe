@@ -3,6 +3,7 @@ import { eq, inArray } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 import { adminKeyFromRequest } from "../lib/admin-auth.js";
 import { hashApiKey, maskApiKey } from "../lib/auth.js";
+import { resolveStaffSession } from "../lib/better-auth.js";
 import {
   applyScope,
   assertResourceProject,
@@ -58,9 +59,13 @@ export const projectsRoutes = new Elysia({ prefix: "/api/projects" })
   .post(
     "/",
     async ({ body, request, set }) => {
-      if (!adminKeyFromRequest(request).ok) {
+      const hasApiKeyHeader = Boolean(
+        request.headers.get("authorization") || request.headers.get("x-api-key"),
+      );
+      const isStaff = !hasApiKeyHeader && Boolean(await resolveStaffSession(request));
+      if (!adminKeyFromRequest(request).ok && !isStaff) {
         set.status = 403;
-        return { error: "Forbidden: creating projects requires ADMIN_API_KEY" };
+        return { error: "Forbidden: creating projects requires ADMIN_API_KEY or staff session" };
       }
 
       const apiKey = `ho_${randomUUID().replace(/-/g, "")}`;
@@ -95,7 +100,12 @@ export const projectsRoutes = new Elysia({ prefix: "/api/projects" })
   .post(
     "/:id/rotate-key",
     async ({ params, request, set }) => {
-      const admin = adminKeyFromRequest(request).ok;
+      const hasApiKeyHeader = Boolean(
+        request.headers.get("authorization") || request.headers.get("x-api-key"),
+      );
+      const admin =
+        adminKeyFromRequest(request).ok ||
+        (!hasApiKeyHeader && Boolean(await resolveStaffSession(request)));
       const authProjectId = admin ? undefined : await authProjectIdFromRequest(request);
 
       if (!admin) {
@@ -137,9 +147,13 @@ export const projectsRoutes = new Elysia({ prefix: "/api/projects" })
   .delete(
     "/:id",
     async ({ params, request, set }) => {
-      if (!adminKeyFromRequest(request).ok) {
+      const hasApiKeyHeader = Boolean(
+        request.headers.get("authorization") || request.headers.get("x-api-key"),
+      );
+      const isStaff = !hasApiKeyHeader && Boolean(await resolveStaffSession(request));
+      if (!adminKeyFromRequest(request).ok && !isStaff) {
         set.status = 403;
-        return { error: "Forbidden: deleting projects requires ADMIN_API_KEY" };
+        return { error: "Forbidden: deleting projects requires ADMIN_API_KEY or staff session" };
       }
 
       const [existing] = await db

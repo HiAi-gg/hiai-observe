@@ -1,7 +1,6 @@
 <script lang="ts">
 import { getContainerDetail } from "#lib/api.js";
 import TimeSeriesChart from "#lib/components/TimeSeriesChart.svelte";
-import { apiKey } from "#lib/stores.svelte.js";
 import { formatBytes } from "#lib/utils.js";
 import { page } from "$app/state";
 
@@ -52,6 +51,7 @@ async function load() {
     const latest = data.data[0]!;
     container = { name: latest.name, image: latest.image, status: latest.status };
 
+    data.data.reverse(); // the API returns the newest first
     cpuData = data.data.map((r) => ({ time: new Date(r.collectedAt), value: r.cpuPercent }));
     memData = data.data.map((r) => ({ time: new Date(r.collectedAt), value: r.memoryPercent }));
     netRxData = data.data.map((r) => ({

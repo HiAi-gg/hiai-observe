@@ -2,9 +2,9 @@ import { Elysia, t } from "elysia";
 import { badRequest, internal } from "../lib/errors.js";
 import { parseLimit, parseOffset } from "../lib/pagination.js";
 import { applyScope, assertResourceProject, isScope } from "../lib/project-scope.js";
+import { authorizeTraceRead, traceReadKeyFromRequest } from "../lib/trace-read-credential.js";
 import { getLatencyStats } from "../mastra/latency-analyzer.js";
 import { getTokenUsage } from "../mastra/token-aggregator.js";
-import { authorizeTraceRead, traceReadKeyFromRequest } from "../lib/trace-read-credential.js";
 import { countTraceSpans, getTraceDetail, getTraces, getWorkflowRuns } from "../store/traces.js";
 
 export const tracesRoutes = new Elysia({ prefix: "/api/traces" })
@@ -21,7 +21,12 @@ export const tracesRoutes = new Elysia({ prefix: "/api/traces" })
         }
         try {
           const total = await countTraceSpans(access.projectId, access.traceId);
-          return { data: total > 0 ? [{ traceId: access.traceId }] : [], total, limit: 1, offset: 0 };
+          return {
+            data: total > 0 ? [{ traceId: access.traceId }] : [],
+            total,
+            limit: 1,
+            offset: 0,
+          };
         } catch {
           set.status = 500;
           return internal("Trace metadata unavailable");
@@ -98,11 +103,6 @@ export const tracesRoutes = new Elysia({ prefix: "/api/traces" })
         const { from, to, groupBy = "model" } = query;
         const scopedProjectId = scope.projectId;
 
-        if (!scopedProjectId) {
-          set.status = 400;
-          return badRequest("projectId is required");
-        }
-
         const [tokenUsage, latency] = await Promise.all([
           getTokenUsage({
             projectId: scopedProjectId,
@@ -125,12 +125,7 @@ export const tracesRoutes = new Elysia({ prefix: "/api/traces" })
     },
     {
       query: t.Object({
-        projectId: t.String(),
-        // tenantId is accepted as an alias for projectId. tenantScopePlugin
-        // resolves it to the bound project UUID before the handler runs.
-        // The handler still requires `projectId` to be present (after
-        // resolution); an unresolved tenant will leave projectId undefined
-        // and surface as a 400 from the explicit check below.
+        projectId: t.Optional(t.String()),
         tenantId: t.Optional(t.String()),
         from: t.Optional(t.String()),
         to: t.Optional(t.String()),

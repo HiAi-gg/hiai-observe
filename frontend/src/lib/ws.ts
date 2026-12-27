@@ -1,177 +1,62 @@
-type MessageCallback = (data: unknown) => void;
+import { apiKey } from "./stores.svelte";
 
-interface WsState {
-  ws: WebSocket | null;
-  connected: boolean;
-  subscribers: Map<string, Set<MessageCallback>>;
-  reconnectTimer: ReturnType<typeof setTimeout> | null;
-  reconnectDelay: number;
-  pingTimer: ReturnType<typeof setInterval> | null;
-  pendingPaths: Set<string>;
+const FIRST_RETRY_MS = 1_000;
+const MAX_RETRY_MS = 30_000;
+
+export interface LogStreamOptions {
+  onEntry: (entry: unknown) => void;
+  onState?: (connected: boolean) => void;
 }
 
-const MAX_RECONNECT_DELAY = 30_000;
-const PING_INTERVAL = 30_000;
+/**
+ * Live log stream over /ws/logs. Signs in with the stored API key, or with the
+ * session cookie when there is none, and reconnects with a growing delay.
+ * Rejected credentials (close code 4001) are not retried.
+ */
+export function streamLogs({ onEntry, onState }: LogStreamOptions): () => void {
+  let socket: WebSocket | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let retryMs = FIRST_RETRY_MS;
+  let stopped = false;
 
-function createWsManager() {
-  const state: WsState = {
-    ws: null,
-    connected: false,
-    subscribers: new Map(),
-    reconnectTimer: null,
-    reconnectDelay: 1000,
-    pingTimer: null,
-    pendingPaths: new Set(),
-  };
-
-  function getUrl(path: string): string {
+  function open() {
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const base = path.startsWith("/") ? `${proto}//${window.location.host}` : "";
-    return `${base}${path}`;
-  }
-
-  function connect(path: string, containerId?: string) {
-    state.pendingPaths.add(path);
-    if (containerId) {
-      state.pendingPaths.add(`${path}:${containerId}`);
-    }
-
-    if (state.ws?.readyState === WebSocket.OPEN) {
-      sendSubscribe(path);
-      return;
-    }
-
-    if (state.ws) {
-      state.ws.close();
-      state.ws = null;
-    }
-
-    const url = getUrl(path);
-    const ws = new WebSocket(url);
-    state.ws = ws;
+    const ws = new WebSocket(`${proto}//${window.location.host}/ws/logs`);
+    socket = ws;
 
     ws.onopen = () => {
-      state.connected = true;
-      state.reconnectDelay = 1000;
-
-      for (const p of state.pendingPaths) {
-        const [pathPart, containerId] = p.split(":");
-        sendSubscribe(pathPart ?? p, containerId);
-      }
-
-      state.pingTimer = setInterval(() => {
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: "ping" }));
-        }
-      }, PING_INTERVAL);
+      ws.send(JSON.stringify({ action: "auth", key: apiKey.current || undefined }));
     };
 
     ws.onmessage = (event) => {
+      let msg: { type?: string; data?: unknown };
       try {
-        const msg = JSON.parse(event.data as string) as { type?: string; channel?: string; data?: unknown };
-        if (msg.type === "pong") return;
-
-        const channel = msg.channel ?? "default";
-        const subs = state.subscribers.get(channel);
-        if (subs) {
-          for (const cb of subs) {
-            cb(msg.data ?? msg);
-          }
-        }
-
-        const allSubs = state.subscribers.get("*");
-        if (allSubs) {
-          for (const cb of allSubs) {
-            cb(msg.data ?? msg);
-          }
-        }
+        msg = JSON.parse(event.data as string);
       } catch {
-        // non-JSON messages ignored
+        return;
+      }
+      if (msg.type === "authenticated") {
+        retryMs = FIRST_RETRY_MS;
+        onState?.(true);
+        ws.send(JSON.stringify({ action: "subscribe_all" }));
+      } else if (msg.type === "log") {
+        onEntry(msg.data);
       }
     };
 
-    ws.onclose = () => {
-      state.connected = false;
-      if (state.pingTimer) {
-        clearInterval(state.pingTimer);
-        state.pingTimer = null;
-      }
-      scheduleReconnect();
-    };
-
-    ws.onerror = () => {
-      ws.close();
+    ws.onclose = (event) => {
+      if (stopped) return;
+      onState?.(false);
+      if (event.code === 4001) return;
+      timer = setTimeout(open, retryMs);
+      retryMs = Math.min(retryMs * 2, MAX_RETRY_MS);
     };
   }
 
-  function sendSubscribe(_path: string, containerId?: string) {
-    if (state.ws?.readyState === WebSocket.OPEN) {
-      if (containerId) {
-        state.ws.send(JSON.stringify({ action: "subscribe", containerId }));
-      } else {
-        state.ws.send(JSON.stringify({ action: "subscribe_all" }));
-      }
-    }
-  }
-
-  function scheduleReconnect() {
-    if (state.reconnectTimer) return;
-    state.reconnectTimer = setTimeout(() => {
-      state.reconnectTimer = null;
-      if (state.pendingPaths.size > 0) {
-        const firstPath = state.pendingPaths.values().next().value!;
-        connect(firstPath);
-      }
-      state.reconnectDelay = Math.min(state.reconnectDelay * 2, MAX_RECONNECT_DELAY);
-    }, state.reconnectDelay);
-  }
-
-  function subscribe(channel: string, callback: MessageCallback) {
-    if (!state.subscribers.has(channel)) {
-      state.subscribers.set(channel, new Set());
-    }
-    state.subscribers.get(channel)!.add(callback);
-
-    return () => unsubscribe(channel, callback);
-  }
-
-  function unsubscribe(channel: string, callback: MessageCallback) {
-    state.subscribers.get(channel)?.delete(callback);
-    if (state.subscribers.get(channel)?.size === 0) {
-      state.subscribers.delete(channel);
-    }
-  }
-
-  function disconnect(path?: string) {
-    if (path) {
-      state.pendingPaths.delete(path);
-      if (state.ws?.readyState === WebSocket.OPEN) {
-        state.ws.send(JSON.stringify({ action: "unsubscribe", path }));
-      }
-    } else {
-      state.pendingPaths.clear();
-      state.subscribers.clear();
-      if (state.pingTimer) {
-        clearInterval(state.pingTimer);
-        state.pingTimer = null;
-      }
-      if (state.reconnectTimer) {
-        clearTimeout(state.reconnectTimer);
-        state.reconnectTimer = null;
-      }
-      state.ws?.close();
-      state.ws = null;
-      state.connected = false;
-    }
-  }
-
-  return {
-    connect,
-    subscribe,
-    unsubscribe,
-    disconnect,
-    get connected() { return state.connected; },
+  open();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+    socket?.close();
   };
 }
-
-export const wsManager = createWsManager();

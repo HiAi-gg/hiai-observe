@@ -18,6 +18,13 @@ export async function ensureBootstrapProject(
 ): Promise<{ created: boolean; projectId?: string }> {
   const key = apiKey?.trim();
   if (!key) return { created: false };
+  // Shipped in older .env.example files, so anyone could guess it.
+  if (key === "your-secret-api-key-here") {
+    logger.error(
+      "HIAI_OBSERVE_API_KEY is still the example value; no project was created. Generate a key.",
+    );
+    return { created: false };
+  }
 
   // Already provisioned? (also covers manually-created projects)
   const existing = await lookupProject(key);

@@ -7,6 +7,7 @@ import {
   updateRetention,
 } from "#lib/api.js";
 import { apiKey, showToast } from "#lib/stores.svelte.js";
+import { resolve } from "$app/paths";
 
 let storageTables = $state<StorageTable[]>([]);
 let totalBytes = $state(0);
@@ -88,7 +89,7 @@ function getStorageForTable(tableName: string): StorageTable | undefined {
 
 <div class="space-y-6">
   <div class="flex items-center gap-3">
-    <a href="/settings" aria-label="Back to settings" class="text-[var(--muted-foreground)] hover:text-[var(--muted-foreground)] transition-colors">
+    <a href={resolve("/settings")} aria-label="Back to settings" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors">
       <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
         <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
       </svg>

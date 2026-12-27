@@ -20,6 +20,19 @@ All configuration is done through environment variables. Copy `.env.example` to 
 | `HIAI_DISABLE_LOG_WORKER` | No | — | Set `1` to disable the Docker log stream worker |
 | `OBSERVE_URL` | No | `http://localhost:8001` | Public URL of this instance (plugin/host integration) |
 
+### Docker Compose
+
+These variables exist only in the Compose files.
+
+| Variable | Default | Description |
+|---|---|---|
+| `OBSERVE_DATABASE_URL` | bundled PostgreSQL | Use your own database. `DATABASE_URL` from `.env` is ignored by Compose |
+| `OBSERVE_REDIS_URL` | bundled Redis | Use your own Redis. `REDIS_URL` from `.env` is ignored by Compose |
+| `OBSERVE_IMAGE` | `vgalibov/hiai-observe:0.3.0` | Image to run, for example a digest |
+| `OBSERVE_BIND` | `127.0.0.1` | Address of the published port (`docker-compose.yml`) |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | `observe`, `observe`, `hiai_observe` | Bundled database (`docker-compose.yml`) |
+| `DOMAIN`, `DB_PASS`, `REDIS_PASS` | required | `docker-compose.prod.yml` |
+
 ### Docker Monitoring
 
 | Variable | Required | Default | Description |
@@ -80,19 +93,30 @@ All configuration is done through environment variables. Copy `.env.example` to 
 |---|---|---|---|
 | `RETENTION_DAYS` | No | `30` | Days to keep old data. Runs daily cleanup at 3 AM UTC |
 
-### Security
+### Security & Auth
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
-| `ADMIN_API_KEY` | No | — | Separate API key for admin endpoints (user/project management) |
+| `ADMIN_API_KEY` | No | — | Separate API key for instance-wide admin endpoints (project CRUD, admin-bridge, health details) |
 | `ENCRYPTION_KEY` | No | — | AES-256-GCM key for encrypting notification tokens at rest. Generate with `openssl rand -hex 32` |
+| `BETTER_AUTH_SECRET` | No | — | Optional (32+ chars). Enables email/password login for the UI; leave unset for API-key mode |
+| `BETTER_AUTH_URL` | No | `http://localhost:8001` | Public base URL used by Better Auth when enabled |
+| `BETTER_AUTH_TRUSTED_ORIGINS` | No | — | Comma-separated extra trusted origins for Better Auth |
+| `BETTER_AUTH_ALLOW_SIGNUP` | No | `false` | `true` keeps sign-up open after the first account. **Every account can manage the whole instance**, so never use it on a public server |
+| `OBSERVE_INTERNAL_MONITOR_ORIGINS` | No | — | Exact origins on private addresses that HTTP monitors may reach, comma-separated, for example `http://api:3000` |
+| `EMBED_ALLOWED_ORIGINS` | No | — | Comma-separated origins allowed to frame `/embed/*` and `/status/*` |
+| `STATUS_PAGE_CSS` | No | — | Optional custom CSS injected into public status pages |
+| `OBSERVE_TRACE_READ_GRANTS` | No | — | SHA-256 hashed project-bound trace metadata read credentials |
+| `OBSERVE_ISSUE_READ_GRANTS` | No | — | SHA-256 hashed project-bound issue list read credentials |
+| `OBSERVE_SENTRY_INGEST_GRANTS` | No | — | SHA-256 hashed project-bound idempotent Sentry ingest credentials |
+| `OBSERVE_CAPACITY_RECOVERY_PROJECT_ID` | No | — | Optional project UUID allowed to recover acknowledged capacity episodes |
 
 ### External Integrations
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
 | `HEALTH_PING_URL` | No | — | URL to ping every 60s with health status (Uptime Kuma, Healthchecks.io, etc.) |
-| `MODEL_PRICING` | No | — | JSON map of model pricing for AI cost estimation. Example: `{"claude-sonnet-4":{"prompt":3,"completion":15}}` |
+| `MODEL_PRICING` | No | — | JSON map of model pricing for AI cost estimation. Example: `{"my-finetuned-model":{"prompt":3,"completion":15}}` |
 
 ## Container Filtering Examples
 
@@ -164,8 +188,10 @@ bun run start
 # Look for: "[Config] LOG_MAX_LINES_PER_SEC=1000 (default)"
 ```
 
-### Capacity episode recovery
+### Monitors for internal services
 
-Uptime monitors cannot reach private addresses by default. Set `OBSERVE_INTERNAL_MONITOR_ORIGINS` to a comma-separated list of exact origins, for example `http://admin:50200,http://kit:3000`, to allow HTTP monitors for those services. Scheme, host and port must match. Redirects from them and webhooks still follow the default block.
+Uptime monitors cannot reach private addresses by default. Set `OBSERVE_INTERNAL_MONITOR_ORIGINS` to a comma-separated list of exact origins, for example `http://api:3000,http://worker:8080`, to allow HTTP monitors for those services. Scheme, host and port must match. Redirects from them and webhooks still follow the default block.
+
+### Capacity episode recovery
 
 Set `OBSERVE_CAPACITY_RECOVERY_PROJECT_ID` to the UUID of the capacity project to enable recovery for that project. The sender must already hold its scoped Sentry ingest grant. The API accepts fresh recovery observations against the latest acknowledged disk or inode critical event. Leave the variable unset to disable recovery.

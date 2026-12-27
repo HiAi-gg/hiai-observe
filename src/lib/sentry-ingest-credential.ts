@@ -17,11 +17,18 @@ export function scopedSentryProject(request: Request): string | undefined {
   if (url.search) return undefined;
   const recovery = request.method === "PATCH" ? recoveryPath.exec(url.pathname) : null;
   if (recovery && recovery[1] !== config.OBSERVE_CAPACITY_RECOVERY_PROJECT_ID) return undefined;
-  const pattern = request.method === "POST" ? storePath
-    : request.method === "GET" ? receiptPath
-    : recovery ? recoveryPath : undefined;
+  const pattern =
+    request.method === "POST"
+      ? storePath
+      : request.method === "GET"
+        ? receiptPath
+        : recovery
+          ? recoveryPath
+          : undefined;
   const project = projectIdSchema.safeParse(pattern?.exec(url.pathname)?.[1]);
   if (!project.success) return undefined;
 
-  return matchesProjectGrant(config.OBSERVE_SENTRY_INGEST_GRANTS, key, project.data) ? project.data : undefined;
+  return matchesProjectGrant(config.OBSERVE_SENTRY_INGEST_GRANTS, key, project.data)
+    ? project.data
+    : undefined;
 }

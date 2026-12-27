@@ -1,13 +1,13 @@
 <script lang="ts">
-  import { parseAnsi } from "#lib/ansi.js";
+import { parseAnsi } from "#lib/ansi.js";
 
-  interface Props {
-    text: string;
-  }
+interface Props {
+  text: string;
+}
 
-  let { text }: Props = $props();
+let { text }: Props = $props();
 
-  const spans = $derived(parseAnsi(text));
+const spans = $derived(parseAnsi(text));
 </script>
 
 {#each spans as span, i (i)}

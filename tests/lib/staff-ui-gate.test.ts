@@ -45,13 +45,12 @@ describe("gateStaffUi", () => {
   });
 
   it.each(["GET", "HEAD"])(
-    "returns a same-origin relative login redirect when auth is disabled (%s)",
+    "passes through when Better Auth is disabled (optional API-key mode) (%s)",
     async (method) => {
       const gateStaffUi = await loadGate(null);
       const response = await gateStaffUi(new Request("http://observe.internal/issues", { method }));
 
-      expect(response?.status).toBe(302);
-      expect(response?.headers.get("location")).toBe("/login");
+      expect(response).toBeUndefined();
     },
   );
 

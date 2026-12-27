@@ -7,6 +7,7 @@
 
 import { adminKeyFromRequest } from "./admin-auth.js";
 import { lookupProject, resolveApiKey } from "./auth.js";
+import { resolveStaffSession } from "./better-auth.js";
 import { config } from "./config.js";
 
 export class ScopeError extends Error {
@@ -96,11 +97,17 @@ export async function applyScope(args: {
 }): Promise<Scope | { error: string }> {
   try {
     const admin = adminKeyFromRequest(args.request);
-    const authProjectId = admin.ok ? undefined : await authProjectIdFromRequest(args.request);
-    const requested = requestedProjectIdFromQuery(args.query);
     const hasCreds = !!(
       args.request.headers.get("authorization") || args.request.headers.get("x-api-key")
     );
+    const authProjectId = admin.ok ? undefined : await authProjectIdFromRequest(args.request);
+    const requested = requestedProjectIdFromQuery(args.query);
+    if (!admin.ok && !authProjectId && !hasCreds) {
+      const staff = await resolveStaffSession(args.request);
+      if (staff) {
+        return { projectId: requested, admin: true };
+      }
+    }
     if (config.NODE_ENV === "test" && !admin.ok && !authProjectId && !hasCreds) {
       return { projectId: requested, admin: true };
     }

@@ -18,37 +18,37 @@ describe("normalizeAppBase", () => {
 
 describe("normalizeOrigin", () => {
   it("strips a literal dot after the port", () => {
-    expect(normalizeOrigin("https://infra-01.tail31e57b.ts.net:8449.")).toBe(
-      "https://infra-01.tail31e57b.ts.net:8449",
+    expect(normalizeOrigin("https://observe.example.com:8449.")).toBe(
+      "https://observe.example.com:8449",
     );
   });
 
   it("strips a trailing slash", () => {
-    expect(normalizeOrigin("https://infra-01.tail31e57b.ts.net:8449/")).toBe(
-      "https://infra-01.tail31e57b.ts.net:8449",
+    expect(normalizeOrigin("https://observe.example.com:8449/")).toBe(
+      "https://observe.example.com:8449",
     );
   });
 });
 
 describe("joinApiUrl", () => {
-  const tailnet = "https://infra-01.tail31e57b.ts.net:8449";
+  const origin = "https://observe.example.com:8449";
 
   it("uses same-origin /api/dashboard when Vite base is ./", () => {
     const url = joinApiUrl("/api/dashboard", { appBase: "./" });
     expect(url).toBe("/api/dashboard");
     expect(url).not.toContain("8449.");
-    expect(() => new URL(url, `${tailnet}/`)).not.toThrow();
-    expect(new URL(url, `${tailnet}/`).href).toBe(`${tailnet}/api/dashboard`);
+    expect(() => new URL(url, `${origin}/`)).not.toThrow();
+    expect(new URL(url, `${origin}/`).href).toBe(`${origin}/api/dashboard`);
   });
 
   it("never emits origin+./ which fetch cannot parse", () => {
-    const broken = `${tailnet}${"./".replace(/\/$/, "")}/api/dashboard?`;
-    expect(broken).toBe(`${tailnet}./api/dashboard?`);
+    const broken = `${origin}${"./".replace(/\/$/, "")}/api/dashboard?`;
+    expect(broken).toBe(`${origin}./api/dashboard?`);
     expect(() => new URL(broken)).toThrow();
 
     const fixed = joinApiUrl("/api/dashboard?", { appBase: "./" });
     expect(fixed).toBe("/api/dashboard");
-    expect(() => new URL(fixed, `${tailnet}/`)).not.toThrow();
+    expect(() => new URL(fixed, `${origin}/`)).not.toThrow();
   });
 
   it("prefixes LAN kit.paths.base", () => {
@@ -68,10 +68,10 @@ describe("joinApiUrl", () => {
   it("builds a clean absolute URL when asked", () => {
     const url = joinApiUrl("/api/dashboard", {
       appBase: "./",
-      origin: `${tailnet}.`,
+      origin: `${origin}.`,
       absolute: true,
     });
-    expect(url).toBe(`${tailnet}/api/dashboard`);
+    expect(url).toBe(`${origin}/api/dashboard`);
     expect(() => new URL(url)).not.toThrow();
   });
 });

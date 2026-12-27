@@ -1,14 +1,34 @@
+import { createHttpClient, type HttpRequestOptions } from "@hiai-gg/hiai-sdk/client";
 import { joinApiUrl } from "./api-url";
 import { apiKey, currentProject } from "./stores.svelte";
 
 const APP_BASE = import.meta.env.BASE_URL as string | undefined;
 const DEFAULT_TIMEOUT = 10_000;
 
+/**
+ * Shared hiai-sdk transport: timeout, abort and typed `SdkError` failures.
+ * `fetch` is looked up per call so a page-level replacement still applies.
+ */
+const http = createHttpClient({
+  apiBase: "",
+  timeoutMs: DEFAULT_TIMEOUT,
+  fetch: ((input: RequestInfo | URL, init?: RequestInit) =>
+    globalThis.fetch(input, init)) as typeof fetch,
+});
+
 function apiUrl(path: string): string {
   return joinApiUrl(path, { appBase: APP_BASE });
 }
 
-async function fetchWithAuth(path: string, init?: RequestInit): Promise<Response> {
+function request(path: string, init?: HttpRequestOptions): Promise<Response> {
+  return http.request(apiUrl(path), {
+    credentials: "include",
+    ...init,
+  });
+}
+
+/** Request with the stored key, or the session cookie when no key is stored. */
+export async function authedFetch(path: string, init?: HttpRequestOptions): Promise<Response> {
   const headers = new Headers(init?.headers);
   const key = apiKey.current;
   if (key) {
@@ -17,11 +37,11 @@ async function fetchWithAuth(path: string, init?: RequestInit): Promise<Response
   if (init?.body) {
     headers.set("Content-Type", "application/json");
   }
-  return fetchWithTimeout(path, { ...init, headers });
+  return request(path, { ...init, headers });
 }
 
-async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetchWithAuth(path, init);
+async function apiFetch<T>(path: string, init?: HttpRequestOptions): Promise<T> {
+  const res = await authedFetch(path, init);
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
     throw new Error((err as { error?: string }).error ?? `HTTP ${res.status}`);
@@ -36,20 +56,73 @@ function withProject(qs: URLSearchParams): URLSearchParams {
   return qs;
 }
 
-async function fetchWithTimeout(
-  path: string,
-  init?: RequestInit,
-  timeout = DEFAULT_TIMEOUT,
-): Promise<Response> {
-  const controller = new AbortController();
-  const id = setTimeout(() => controller.abort(), timeout);
+export interface AuthMode {
+  mode: "api-key" | "better-auth";
+  authEnabled: boolean;
+  hasUsers: boolean;
+  allowSignup: boolean;
+  authenticated: boolean;
+  user: { id: string; email: string; name?: string | null } | null;
+}
+
+export async function getAuthMode(): Promise<AuthMode> {
+  const res = await request("/api/auth/mode");
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+  return res.json() as Promise<AuthMode>;
+}
+
+export async function signOut(): Promise<void> {
+  await request("/api/auth/sign-out", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({}),
+  });
+}
+
+async function authPost(path: string, body: unknown, fallback: string): Promise<string | null> {
+  const res = await request(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (res.ok) return null;
+  const payload = (await res.json().catch(() => null)) as {
+    message?: string;
+    error?: string;
+  } | null;
+  return payload?.message ?? payload?.error ?? fallback;
+}
+
+/** Each returns an error message, or null when the request succeeded. */
+export function signIn(payload: { email: string; password: string }): Promise<string | null> {
+  return authPost("/api/auth/sign-in/email", payload, "Email or password is wrong.");
+}
+
+export function signUp(payload: {
+  name?: string;
+  email: string;
+  password: string;
+}): Promise<string | null> {
+  return authPost(
+    "/api/auth/sign-up/email",
+    { ...payload, name: payload.name || payload.email.split("@")[0] || "Admin" },
+    "The account could not be created.",
+  );
+}
+
+/** Try a key against the API before it is stored. */
+export async function checkApiKey(key: string): Promise<string | null> {
   try {
-    return await fetch(apiUrl(path), {
-      ...init,
-      signal: controller.signal,
-    });
-  } finally {
-    clearTimeout(id);
+    const res = await request("/api/dashboard", { headers: { Authorization: `Bearer ${key}` } });
+    if (res.ok) return null;
+    if (res.status === 401 || res.status === 403) {
+      return "This key was not accepted. Check it, or create one with `bun run gen-key`.";
+    }
+    return `The server answered with HTTP ${res.status}.`;
+  } catch (err) {
+    return err instanceof Error ? err.message : "The server did not answer.";
   }
 }
 
@@ -127,8 +200,10 @@ export async function getMonitorChecks(monitorId: string, limit = 48) {
   }>(`/api/monitors/${monitorId}/checks?limit=${limit}`);
 }
 
-export async function getContainerStats() {
-  return apiFetch<{ containers: ContainerStats[] }>("/api/infrastructure/containers");
+export async function getContainerStats(hostId = "local") {
+  return apiFetch<{ containers: ContainerStats[] }>(
+    `/api/infrastructure/containers?${new URLSearchParams({ hostId })}`,
+  );
 }
 
 /** A stored container_stats row (camelCase, as the history endpoint returns it). */
@@ -156,12 +231,52 @@ export async function getContainerDetail(id: string, params?: { from?: string; t
   }>(`/api/infrastructure/containers/${id}?${qs}`);
 }
 
-export async function getHostStats() {
-  return apiFetch<HostStats>("/api/infrastructure/host");
+/** The live reading of the server's own host, or the last one a remote agent pushed. */
+export async function getHostStats(hostId = "local"): Promise<HostStats> {
+  const row = await apiFetch<Record<string, unknown>>(
+    `/api/infrastructure/host?${new URLSearchParams({ hostId })}`,
+  );
+  if ("cpu_percent" in row) return row as unknown as HostStats;
+  const num = (key: string) => Number(row[key] ?? 0);
+  return {
+    cpu_percent: num("cpuPercent"),
+    cpu_cores: (row.cpuCores as HostStats["cpu_cores"]) ?? undefined,
+    memory_used_mb: num("memoryUsedMb"),
+    memory_total_mb: num("memoryTotalMb"),
+    memory_available_mb: num("memoryAvailableMb"),
+    disk_used_gb: num("diskUsedGb"),
+    disk_total_gb: num("diskTotalGb"),
+    load_avg_1m: num("loadAvg1m"),
+    load_avg_5m: num("loadAvg5m"),
+    load_avg_15m: num("loadAvg15m"),
+    network_rx_bytes: num("networkRxBytes"),
+    network_tx_bytes: num("networkTxBytes"),
+  };
 }
 
-export async function getGpuStats() {
-  return apiFetch<{ gpus: GpuStat[]; count: number }>("/api/infrastructure/gpu");
+export async function getGpuStats(hostId = "local") {
+  return apiFetch<{ gpus: GpuStat[]; count: number }>(
+    `/api/infrastructure/gpu?${new URLSearchParams({ hostId })}`,
+  );
+}
+
+export interface HostInfo {
+  hostId: string;
+  osName: string | null;
+  collectedAt: string;
+}
+
+export async function getHosts() {
+  return apiFetch<{ hosts: HostInfo[]; count: number }>("/api/infrastructure/hosts");
+}
+
+/** Rows from the API and entries from the live stream name the same fields differently. */
+export function toLogEntry(row: Record<string, unknown>): LogEntry {
+  return {
+    ...(row as unknown as LogEntry),
+    container: String(row.containerName ?? row.container_name ?? row.container ?? ""),
+    level: (typeof row.level === "string" ? row.level : "").toLowerCase(),
+  };
 }
 
 export async function getLogs(params?: {
@@ -181,10 +296,11 @@ export async function getLogs(params?: {
   if (params?.traceId) qs.set("traceId", params.traceId);
   if (params?.limit) qs.set("limit", String(params.limit));
   if (params?.offset) qs.set("offset", String(params.offset));
-  return apiFetch<{
-    data: { logs: LogEntry[]; total: number };
+  const result = await apiFetch<{
+    data: { logs: Array<Record<string, unknown>>; total: number };
     error?: string;
   }>(`/api/logs?${qs}`);
+  return { ...result, data: { ...result.data, logs: result.data.logs.map(toLogEntry) } };
 }
 
 export interface LogStats {
@@ -195,7 +311,7 @@ export interface LogStats {
 }
 
 export async function getLogStats() {
-  return apiFetch<LogStats>("/api/logs/stats");
+  return apiFetch<LogStats>(`/api/logs/stats?${withProject(new URLSearchParams())}`);
 }
 
 export interface LogVolumeBucket {
@@ -209,7 +325,7 @@ export async function getLogVolume(params?: {
   from?: string;
   to?: string;
 }) {
-  const qs = new URLSearchParams();
+  const qs = withProject(new URLSearchParams());
   if (params?.interval) qs.set("interval", params.interval);
   if (params?.containerId) qs.set("containerId", params.containerId);
   if (params?.from) qs.set("from", params.from);
@@ -255,11 +371,31 @@ export function getLogsDownloadUrl(params: {
   level?: string;
   format?: string;
 }): string {
-  const qs = new URLSearchParams();
+  const qs = withProject(new URLSearchParams());
   qs.set("format", params.format ?? "csv");
   if (params.container) qs.set("container", params.container);
   if (params.level) qs.set("level", params.level);
   return apiUrl(`/api/export/logs?${qs}`);
+}
+
+/** Input + output tokens of a span; exporters name the attributes differently. */
+export function spanTokens(attributes: Record<string, unknown> | null | undefined): number {
+  const count = (name: string) =>
+    Number(attributes?.[`gen_ai.usage.${name}`] ?? attributes?.[name] ?? 0) || 0;
+  return (
+    count("total_tokens") ||
+    Number(attributes?.tokens ?? 0) ||
+    (count("input_tokens") || count("prompt_tokens")) +
+      (count("output_tokens") || count("completion_tokens"))
+  );
+}
+
+export function spanModel(attributes: Record<string, unknown> | null | undefined): string {
+  const model =
+    attributes?.["gen_ai.response.model"] ??
+    attributes?.["gen_ai.request.model"] ??
+    attributes?.model;
+  return typeof model === "string" && model ? model : "unknown";
 }
 
 export async function getTraces(params?: {
@@ -271,8 +407,8 @@ export async function getTraces(params?: {
   to?: string;
 }) {
   const qs = withProject(new URLSearchParams());
-  if (params?.workflow) qs.set("workflow", params.workflow);
-  if (params?.agent) qs.set("agent", params.agent);
+  if (params?.workflow) qs.set("workflowName", params.workflow);
+  if (params?.agent) qs.set("agentName", params.agent);
   if (params?.limit) qs.set("limit", String(params.limit));
   if (params?.offset) qs.set("offset", String(params.offset));
   if (params?.from) qs.set("from", params.from);
@@ -292,7 +428,11 @@ export async function getTraces(params?: {
   const res = await apiFetch<{ data: RawTrace[]; total: number }>(`/api/traces?${qs}`);
   const traces: Trace[] = (res.data ?? []).map((t) => {
     const a = t.attributes ?? {};
-    const tokens = Number(a["gen_ai.usage.total_tokens"]);
+    const count = (name: string) => Number(a[`gen_ai.usage.${name}`]) || 0;
+    const tokens =
+      count("total_tokens") ||
+      (count("input_tokens") || count("prompt_tokens")) +
+        (count("output_tokens") || count("completion_tokens"));
     return {
       id: t.id,
       trace_id: t.traceId ?? t.id ?? "",
@@ -301,11 +441,27 @@ export async function getTraces(params?: {
       agent: (a["mastra.agent"] as string) ?? undefined,
       duration_ms: t.durationMs ?? 0,
       status: t.status ?? "ok",
-      tokens_used: Number.isFinite(tokens) && tokens > 0 ? tokens : undefined,
+      tokens_used: tokens > 0 ? tokens : undefined,
       start_time: t.startTime ?? t.createdAt ?? "",
     };
   });
   return { traces, total: res.total ?? 0 };
+}
+
+export interface TokenUsage {
+  groupKey: string;
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  estimatedCostUsd: number;
+  requestCount: number;
+}
+
+/** Token usage and cost, priced by the server for every matching span. */
+export async function getTokenUsage(groupBy: "model" | "agent" | "workflow", from: string) {
+  const qs = withProject(new URLSearchParams({ groupBy, from }));
+  const res = await apiFetch<{ tokenUsage: TokenUsage[] }>(`/api/traces/stats?${qs}`);
+  return res.tokenUsage ?? [];
 }
 
 interface RawTraceDetail {
@@ -628,7 +784,8 @@ export interface GpuStat {
 export interface LogEntry {
   id: string;
   container: string;
-  level: "info" | "warn" | "error" | "debug";
+  /** Empty when the sender gave none. */
+  level: string;
   message: string;
   timestamp: string;
   projectId?: string | null;
@@ -683,19 +840,20 @@ export interface TraceSpan {
 
 export interface AlertRule {
   id: string;
-  project_id: string;
+  projectId: string;
   name: string;
   condition: {
-    metric: string;
+    type: string;
     operator: string;
     threshold: number;
-    duration_seconds: number;
+    /** Window in seconds. */
+    duration?: number;
   };
   channels: { type: "telegram" | "discord" | "email"; target: string }[];
-  is_active: boolean;
-  cooldown_seconds: number;
-  last_triggered?: string;
-  created_at: string;
+  isActive: boolean;
+  cooldownSeconds: number;
+  lastTriggered?: string | null;
+  createdAt: string;
 }
 
 export interface Project {
@@ -940,13 +1098,12 @@ export interface StatusPageData {
   monitors: Array<{
     id: string;
     name: string;
-    url: string;
     active: boolean;
     uptime24h: number;
     lastCheck: {
-      status_code: number;
-      response_time_ms: number;
-      checked_at: string;
+      statusCode: number | null;
+      responseTimeMs: number | null;
+      checkedAt: string;
       success: boolean;
     } | null;
   }>;
@@ -958,6 +1115,7 @@ export interface StatusPageHistory {
     monitorId: string;
     name: string;
     uptimePercent: number;
+    daily: Array<{ day: string; uptimePercent: number }>;
   }>;
 }
 

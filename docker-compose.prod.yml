@@ -1,17 +1,105 @@
-# Production on INFRA-01. Supply the immutable GHCR digest from BUILD-01.
+# HiAi Observe — Self-hosted Production Compose (with Caddy automatic TLS)
+# Usage:
+#   cp .env.example .env   # set DOMAIN, DB_PASS, REDIS_PASS, HIAI_OBSERVE_API_KEY, ENCRYPTION_KEY
+#   docker compose -f docker-compose.prod.yml up -d
+
 services:
-  app:
-    image: ghcr.io/hiai-gg/hiai-observe@${OBSERVE_DIGEST:?Expected sha256 digest}
-    container_name: app-${COOLIFY_RESOURCE_UUID:?Expected private service network name}
-    env_file: .env
-    depends_on:
-      docker-socket-proxy:
-        condition: service_healthy
+  postgres:
+    image: postgres:18-alpine
     restart: unless-stopped
     environment:
-      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must point at shared Postgres}
-      REDIS_URL: ${REDIS_URL:?REDIS_URL must point at shared Redis}
+      POSTGRES_USER: ${POSTGRES_USER:-observe}
+      POSTGRES_PASSWORD: ${DB_PASS:?Set DB_PASS in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-hiai_observe}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-observe} -d ${POSTGRES_DB:-hiai_observe}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - observe
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASS:?Set REDIS_PASS in .env}"]
+    environment:
+      REDIS_PASS: ${REDIS_PASS}
+    volumes:
+      - redisdata:/data
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli --no-auth-warning -a \"$$REDIS_PASS\" ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - observe
+
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy:v0.5.0
+    restart: unless-stopped
+    mem_limit: 64m
+    environment:
+      CONTAINERS: 1
+      EVENTS: 1
+      SYSTEM: 1
+      POST: 0
+      BUILD: 0
+      COMMIT: 0
+      CONFIGS: 0
+      DISTRIBUTION: 0
+      EXEC: 0
+      GRPC: 0
+      IMAGES: 0
+      INFO: 0
+      NETWORKS: 0
+      NODES: 0
+      PLUGINS: 0
+      SERVICES: 0
+      SESSION: 0
+      SWARM: 0
+      TASKS: 0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    read_only: true
+    tmpfs:
+      - /run
+      - /tmp
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:2375/_ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - observe
+
+  app:
+    image: ${OBSERVE_IMAGE:-vgalibov/hiai-observe:0.3.0}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      docker-socket-proxy:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: true
+    environment:
+      DATABASE_URL: ${OBSERVE_DATABASE_URL:-postgresql://${POSTGRES_USER:-observe}:${DB_PASS}@postgres:5432/${POSTGRES_DB:-hiai_observe}}
+      REDIS_URL: ${OBSERVE_REDIS_URL:-redis://:${REDIS_PASS}@redis:6379}
+      PORT: 8001
+      NODE_ENV: production
+      TRUST_PROXY: ${TRUST_PROXY:-true}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-https://${DOMAIN}}
       DOCKER_HOST: "http://docker-socket-proxy:2375"
+    volumes:
+      - sourcemaps:/app/sourcemaps
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8001/api/health"]
       interval: 30s
@@ -25,34 +113,33 @@ services:
         reservations:
           memory: 128M
     networks:
-      - coolify
-      - telemetry
+      - observe
 
-  docker-socket-proxy:
-    image: ghcr.io/hiai-gg/hiai-observe@${OBSERVE_DIGEST:?Expected sha256 digest}
-    container_name: docker-socket-proxy-${COOLIFY_RESOURCE_UUID}
-    entrypoint: ["bun", "/app/scripts/docker-reader.ts"]
-    user: "1000:${DOCKER_SOCKET_GID:?Expected numeric Docker socket GID}"
-    environment:
-      COOLIFY_RESOURCE_UUID: ${COOLIFY_RESOURCE_UUID}
+  caddy:
+    image: caddy:2-alpine
     restart: unless-stopped
-    mem_limit: 64m
-    cap_drop: ["ALL"]
-    security_opt: ["no-new-privileges:true"]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-    read_only: true
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:2375/_ping"]
-      interval: 10s
-      timeout: 3s
-      retries: 5
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      app:
+        condition: service_healthy
     networks:
-      - telemetry
+      - observe
+
+volumes:
+  sourcemaps:
+  pgdata:
+  redisdata:
+  caddy_data:
+  caddy_config:
 
 networks:
-  coolify:
-    external: true
-  telemetry:
-    name: ${COOLIFY_RESOURCE_UUID}
-    internal: true
+  observe:
+    driver: bridge

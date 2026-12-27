@@ -310,13 +310,13 @@ $effect(() => {
             <div>
               <p class="text-sm font-medium">{alert.name}</p>
               <p class="text-xs text-[var(--muted-foreground)]">
-                {alert.condition.metric} {alert.condition.operator} {alert.condition.threshold}
-                for {alert.condition.duration_seconds}s
+                {alert.condition.type.replaceAll("_", " ")} {({ gt: ">", lt: "<", eq: "=", gte: "≥", lte: "≤" } as Record<string, string>)[alert.condition.operator] ?? alert.condition.operator} {alert.condition.threshold}
+                {#if alert.condition.duration}over {Math.round(alert.condition.duration / 60)} min{/if}
                 &middot; {alert.channels.map((c) => c.type).join(", ")}
               </p>
             </div>
             <div class="flex items-center gap-2">
-              <span class="h-2 w-2 rounded-full {alert.is_active ? 'bg-[var(--success)]' : 'bg-[var(--muted-foreground)]'}"></span>
+              <span class="h-2 w-2 rounded-full {alert.isActive ? 'bg-[var(--success)]' : 'bg-[var(--muted-foreground)]'}"></span>
               <button type="button"
                 onclick={() => { confirmDeleteAlert = alert.id; showDeleteAlert = true; }}
                 class="text-xs text-[var(--destructive)] hover:underline"

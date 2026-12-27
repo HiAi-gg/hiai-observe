@@ -1,0 +1,46 @@
+{
+  "name": "hiai-observe",
+  "version": "0.3.0",
+  "description": "Check errors, traces, AI cost, uptime, logs and infrastructure in your HiAi Observe instance.",
+  "author": {
+    "name": "HiAi",
+    "url": "https://github.com/HiAi-gg"
+  },
+  "homepage": "https://github.com/HiAi-gg/hiai-observe#readme",
+  "repository": "https://github.com/HiAi-gg/hiai-observe",
+  "license": "MIT",
+  "keywords": ["observability", "monitoring", "error-tracking", "opentelemetry", "mcp"],
+  "displayName": "HiAi Observe",
+  "userConfig": {
+    "url": {
+      "type": "string",
+      "title": "Observe URL",
+      "description": "Address of your HiAi Observe instance",
+      "default": "http://localhost:8001"
+    },
+    "api_key": {
+      "type": "string",
+      "title": "API key",
+      "description": "Project key (ho_…) from Settings, or the key you set as HIAI_OBSERVE_API_KEY",
+      "sensitive": true,
+      "required": true
+    },
+    "allow_writes": {
+      "type": "boolean",
+      "title": "Allow changes",
+      "description": "Adds a tool that can resolve, ignore or reopen issues",
+      "default": false
+    }
+  },
+  "mcpServers": {
+    "hiai-observe": {
+      "command": "npx",
+      "args": ["-y", "-p", "@hiai-gg/hiai-observe@0.3.0", "hiai-observe-mcp"],
+      "env": {
+        "HIAI_OBSERVE_URL": "${user_config.url}",
+        "HIAI_OBSERVE_API_KEY": "${user_config.api_key}",
+        "HIAI_OBSERVE_MCP_WRITE": "${user_config.allow_writes}"
+      }
+    }
+  }
+}

@@ -1,10 +1,42 @@
-# App-only. Postgres, Redis, and SeaweedFS are the shared INFRA-01 / DEV-01 host services.
-# Do not add postgres/redis/seaweed/minio/caddy here.
-# Set DATABASE_URL and REDIS_URL to the shared instance (Coolify env on INFRA-01).
+# HiAi Observe — Self-hosted Quick Start (Docker Compose)
+# Starts app + PostgreSQL 18 + Redis 8 + read-only Docker socket proxy.
+# Usage:
+#   echo "HIAI_OBSERVE_API_KEY=ho_$(openssl rand -hex 24)" > .env
+#   docker compose up -d
+# The bundled database and cache are reachable only inside the Compose network.
+# To use your own, set OBSERVE_DATABASE_URL / OBSERVE_REDIS_URL. DATABASE_URL and
+# REDIS_URL from .env are for running without Docker and are ignored here.
 
 services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-observe}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-observe}
+      POSTGRES_DB: ${POSTGRES_DB:-hiai_observe}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-observe} -d ${POSTGRES_DB:-hiai_observe}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   docker-socket-proxy:
-    image: tecnativa/docker-socket-proxy:latest
+    image: tecnativa/docker-socket-proxy:v0.5.0
     restart: unless-stopped
     mem_limit: 64m
     environment:
@@ -31,44 +63,53 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     read_only: true
     tmpfs:
-      - /run/proxy
+      - /run
+      - /tmp
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://localhost:2375/_ping"]
       interval: 10s
       timeout: 3s
       retries: 5
-    networks:
-      - coolify
 
   app:
-    image: vgalibov/hiai-observe:latest
+    image: ${OBSERVE_IMAGE:-vgalibov/hiai-observe:0.3.0}
+    build: .
     restart: unless-stopped
     mem_limit: 512m
     cpus: 1.0
     pids_limit: 100
+    ports:
+      - "${OBSERVE_BIND:-127.0.0.1}:${PORT:-8001}:8001"
     depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
       docker-socket-proxy:
         condition: service_healthy
-    env_file: .env
+    env_file:
+      - path: .env
+        required: false
     environment:
-      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must point at shared Postgres}
-      REDIS_URL: ${REDIS_URL:?REDIS_URL must point at shared Redis}
-      PORT: ${PORT:-8001}
+      DATABASE_URL: ${OBSERVE_DATABASE_URL:-postgresql://${POSTGRES_USER:-observe}:${POSTGRES_PASSWORD:-observe}@postgres:5432/${POSTGRES_DB:-hiai_observe}}
+      REDIS_URL: ${OBSERVE_REDIS_URL:-redis://redis:6379}
+      PORT: 8001
       NODE_ENV: production
       LOG_LEVEL: ${LOG_LEVEL:-info}
       CORS_ORIGIN: ${CORS_ORIGIN:-false}
       HIAI_OBSERVE_API_KEY: ${HIAI_OBSERVE_API_KEY:-}
       RETENTION_DAYS: ${RETENTION_DAYS:-30}
       DOCKER_HOST: "http://docker-socket-proxy:2375"
+    volumes:
+      - sourcemaps:/app/sourcemaps
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8001/api/health"]
       interval: 30s
       timeout: 5s
       start_period: 15s
       retries: 3
-    networks:
-      - coolify
 
-networks:
-  coolify:
-    external: true
+volumes:
+  sourcemaps:
+  pgdata:
+  redisdata:

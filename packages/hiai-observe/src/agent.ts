@@ -2,22 +2,29 @@
 /**
  * @hiai-gg/hiai-observe (hiai-observe-agent) — lightweight host metrics collector for HiAi Observe.
  *
- * Reads CPU/memory/uptime from the local host via Bun.memoryUsage(),
- * process.uptime(), and /proc on Linux, then POSTs a snapshot to
- * `${OBSERVE_URL}/api/agent/ingest` every `INTERVAL` seconds.
+ * Reads CPU, memory, disk, network and uptime of the host (from /proc on
+ * Linux), then POSTs a snapshot to
+ * `${HIAI_OBSERVE_URL}/api/agent/ingest` every `INTERVAL` seconds.
  *
  * Configuration (env):
- *   OBSERVE_URL — base URL of the HiAi Observe server (default: http://localhost:8001)
+ *   HIAI_OBSERVE_URL — base URL of the HiAi Observe server (default: http://localhost:8001)
  *   HOST_ID     — stable identifier for this host (default: os.hostname())
  *   INTERVAL    — seconds between reports (default: 30)
- *   API_KEY     — optional X-API-Key header value (otherwise auth is omitted)
+ *   HIAI_OBSERVE_API_KEY — project API key
+ *
+ * OBSERVE_URL and API_KEY are accepted as older names.
  */
 
+import { statfs } from "node:fs/promises";
 import os from "node:os";
 
 // ── Config ──────────────────────────────────────────────────────────────────
 
-const OBSERVE_URL = (process.env.OBSERVE_URL ?? "http://localhost:8001").replace(/\/+$/, "");
+const OBSERVE_URL = (
+  process.env.HIAI_OBSERVE_URL ??
+  process.env.OBSERVE_URL ??
+  "http://localhost:8001"
+).replace(/\/+$/, "");
 const HOST_ID = process.env.HOST_ID ?? os.hostname();
 const INTERVAL = Math.max(1, Number.parseInt(process.env.INTERVAL ?? "30", 10) || 30);
 const API_KEY = process.env.API_KEY ?? process.env.HIAI_OBSERVE_API_KEY ?? "";
@@ -60,19 +67,13 @@ async function readLoadAvg(): Promise<[number, number, number]> {
   }
 }
 
-async function readDiskUsageGb(): Promise<number> {
+async function readDiskGb(): Promise<{ used: number; total: number }> {
   try {
-    const proc = Bun.spawnSync(["df", "-B1", "/"], {
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    const lines = proc.stdout.toString().split("\n").slice(1);
-    const firstLine = lines[0] ?? "";
-    const parts = firstLine.trim().split(/\s+/);
-    const usedBytes = parseInt(parts[2] ?? "0", 10);
-    return Math.round((usedBytes / 1024 / 1024 / 1024) * 100) / 100;
+    const { blocks, bfree, bsize } = await statfs("/");
+    const gb = (n: number) => Math.round(((n * bsize) / 1024 ** 3) * 100) / 100;
+    return { used: gb(blocks - bfree), total: gb(blocks) };
   } catch {
-    return 0;
+    return { used: 0, total: 0 };
   }
 }
 
@@ -95,9 +96,20 @@ async function readNetworkBytes(): Promise<{ rx: number; tx: number }> {
   }
 }
 
-function memoryUsageMb(): number {
-  const proc = process.memoryUsage();
-  return Math.round((proc.rss / 1024 / 1024) * 100) / 100;
+async function readMemoryMb(): Promise<{ used: number; total: number }> {
+  const total = os.totalmem();
+  let available = os.freemem();
+  try {
+    // MemAvailable counts reclaimable page cache as free; plain "free" does not.
+    const match = /^MemAvailable:\s+(\d+) kB/m.exec(await Bun.file("/proc/meminfo").text());
+    if (match) available = Number(match[1]) * 1024;
+  } catch {
+    // Not Linux: os.freemem() is the best answer.
+  }
+  return {
+    used: Math.round((total - available) / 1024 ** 2),
+    total: Math.round(total / 1024 ** 2),
+  };
 }
 
 async function readKernelRelease(): Promise<string> {
@@ -109,20 +121,23 @@ async function readKernelRelease(): Promise<string> {
 }
 
 async function collectSnapshot(): Promise<Record<string, unknown>> {
-  const [cpu, load, disk, net, kernel] = await Promise.all([
+  const [cpu, load, disk, net, kernel, memory] = await Promise.all([
     readCpuPercent(),
     readLoadAvg(),
-    readDiskUsageGb(),
+    readDiskGb(),
     readNetworkBytes(),
     readKernelRelease(),
+    readMemoryMb(),
   ]);
 
   return {
     hostId: HOST_ID,
     hostStats: {
       cpu,
-      memory: memoryUsageMb(),
-      disk,
+      memory: memory.used,
+      memoryTotal: memory.total,
+      disk: disk.used,
+      diskTotal: disk.total,
       load,
       network: net,
     },
@@ -133,7 +148,7 @@ async function collectSnapshot(): Promise<Record<string, unknown>> {
       cpuModel: os.cpus()[0]?.model ?? "unknown",
       cores: os.cpus().length,
       arch: os.arch(),
-      uptime: Math.round(process.uptime()),
+      uptime: Math.round(os.uptime()),
     },
   };
 }
@@ -212,20 +227,20 @@ async function main(): Promise<void> {
     }
   };
 
+  // /proc/stat counts since boot: take a first reading so CPU is a current value.
+  await readCpuPercent();
+  await Bun.sleep(1000);
+
   await tick();
-  const handle = setInterval(() => {
-    void tick();
-  }, INTERVAL * 1000);
-  // Don't keep the event loop alive on its own — only the interval timer.
-  if (typeof handle.unref === "function") handle.unref();
+  setInterval(() => void tick(), INTERVAL * 1000);
 }
 
-// This collector reads host metrics via Bun APIs (Bun.file, Bun.spawnSync).
+// This collector reads host metrics via Bun APIs (Bun.file).
 // On Node it can't run — fail with a clear message instead of a cryptic crash.
 if (typeof Bun === "undefined") {
   console.error(
     "hiai-observe-agent requires the Bun runtime (it reads host metrics via Bun APIs).\n" +
-      "Install Bun (https://bun.sh), then: bunx -p @hiai-gg/hiai-observe hiai-observe-agent",
+      "Install Bun (https://bun.sh), then: bunx --bun -p @hiai-gg/hiai-observe hiai-observe-agent",
   );
   process.exit(1);
 }

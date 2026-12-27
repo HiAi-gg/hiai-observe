@@ -1,588 +1,328 @@
 #!/usr/bin/env node
+/** `hiai-observe` command-line client. Read-only; built on the typed SDK client. */
+import { HiaiClient, HiaiError } from "./client.js";
+
 const BASE_URL = (process.env.HIAI_OBSERVE_URL ?? "http://localhost:8001").replace(/\/$/, "");
-const API_KEY = process.env.HIAI_OBSERVE_API_KEY;
+const API_KEY = process.env.HIAI_OBSERVE_API_KEY ?? "";
 
-type Query = Record<string, string | number | undefined>;
-
-interface Issue {
-  id: string;
-  title: string;
-  level: string;
-  status: string;
-  count: number;
-  lastSeen: string;
-  createdAt: string;
-}
-
-interface Trace {
-  id: string;
-  workflowName?: string;
-  agentName?: string;
-  status: string;
-  startTime: string;
-  endTime?: string;
-  latencyMs?: number;
-}
-
-interface Monitor {
-  id: string;
-  name: string;
-  type: string;
-  url: string;
-  status: string;
-  uptimePercentage?: number;
-  lastCheckedAt?: string;
-}
-
-interface LogEntry {
-  timestamp: string;
-  level: string;
-  container: string;
-  message: string;
-}
-
-async function call(path: string, query?: Query): Promise<unknown> {
-  const url = new URL(`${BASE_URL}${path}`);
-  if (query) {
-    for (const [k, v] of Object.entries(query)) {
-      if (v !== undefined && v !== "") url.searchParams.set(k, String(v));
-    }
-  }
-  const headers: Record<string, string> = {};
-  if (API_KEY) headers.Authorization = `Bearer ${API_KEY}`;
-  const res = await fetch(url, { headers });
-  const text = await res.text();
-  if (!res.ok) {
-    throw new Error(`Observe API ${res.status} on ${path}: ${text.slice(0, 300)}`);
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    return text;
-  }
-}
-
-/** Resolve a project id: use the explicit one, else the first project the key can see. */
-let cachedProjectId: string | undefined;
-async function resolveProjectId(explicit?: string): Promise<string> {
-  if (explicit) return explicit;
-  if (cachedProjectId) return cachedProjectId;
-  const res = (await call("/api/projects")) as { projects?: Array<{ id: string }> };
-  const id = res.projects?.[0]?.id;
-  if (!id) throw new Error("No project found — pass --project <id>.");
-  cachedProjectId = id;
-  return id;
-}
-
+const argv = process.argv.slice(2).filter((arg) => arg !== "--json");
 const IS_JSON = process.argv.includes("--json");
+const client = new HiaiClient({ baseUrl: BASE_URL, apiKey: API_KEY });
 
-function out(data: unknown) {
-  if (IS_JSON) {
-    console.log(JSON.stringify(data, null, 2));
-    return;
-  }
+type Cell = string | number;
+type Column<T> = [header: string, width: number, cell: (row: T) => Cell];
+
+function flag(name: string): string | undefined {
+  const index = argv.indexOf(name);
+  return index === -1 ? undefined : argv[index + 1];
 }
 
-function pad(s: string | number, w: number): string {
-  const str = String(s);
-  return str.length >= w ? str.slice(0, w) : str + " ".repeat(w - str.length);
+function limit(fallback: number): number {
+  const value = Number.parseInt(flag("--limit") ?? "", 10);
+  return Number.isFinite(value) && value > 0 ? value : fallback;
 }
 
-function table(
-  rows: Array<Record<string, string | number>>,
-  columns: Array<{ key: string; header: string; width: number }>,
-) {
+/** Endpoints the typed client does not cover. */
+async function get<T>(path: string): Promise<T> {
+  const res = await fetch(`${BASE_URL}${path}`, {
+    headers: { Authorization: `Bearer ${API_KEY}` },
+  });
+  if (!res.ok) throw new HiaiError(`${path} failed`, res.status, await res.text());
+  return (await res.json()) as T;
+}
+
+function pad(value: Cell, width: number): string {
+  const text = String(value).replace(/\s+/g, " ");
+  return text.length > width ? `${text.slice(0, width - 1)}…` : text.padEnd(width);
+}
+
+function table<T>(rows: T[], columns: Array<Column<T>>): void {
   if (rows.length === 0) {
     console.log("(no data)");
     return;
   }
-  const header = columns.map((c) => pad(c.header, c.width)).join("  ");
-  console.log(header);
-  console.log(columns.map((c) => "-".repeat(c.width)).join("  "));
-  for (const row of rows) {
-    const line = columns.map((c) => pad(String(row[c.key] ?? ""), c.width)).join("  ");
-    console.log(line);
-  }
+  const line = (cells: string[]) => console.log(cells.join("  ").trimEnd());
+  line(columns.map(([header, width]) => pad(header, width)));
+  line(columns.map(([, width]) => "-".repeat(width)));
+  for (const row of rows) line(columns.map(([, width, cell]) => pad(cell(row), width)));
 }
 
-function truncate(s: string, max: number): string {
-  return s.length > max ? s.slice(0, max - 1) + "…" : s;
+function fields(entries: Array<[string, Cell]>): void {
+  for (const [name, value] of entries) console.log(`${pad(`${name}:`, 19)} ${value}`);
 }
 
-function fmtDate(iso: string): string {
+function date(iso: string | null | undefined): string {
+  const value = new Date(iso ?? "");
+  return Number.isNaN(value.getTime()) ? "-" : value.toISOString().slice(0, 19).replace("T", " ");
+}
+
+const percent = (value: number | null | undefined) =>
+  value === null || value === undefined ? "-" : `${Number(value).toFixed(1)}%`;
+
+/** Run a request, then print it as JSON or hand it to the formatter. */
+async function show<T>(request: Promise<T>, print: (data: T) => void): Promise<void> {
+  const data = await request;
+  if (IS_JSON) console.log(JSON.stringify(data, null, 2));
+  else print(data);
+}
+
+function requireArg(usage: string): string {
+  const value = argv[1];
+  if (!value || value.startsWith("--")) throw new Error(`Usage: hiai-observe ${usage}`);
+  return value;
+}
+
+/** Stack traces are stored as a JSON list of frames, oldest call first. */
+function printStack(stackTrace: string | null | undefined): void {
+  if (!stackTrace) return;
+  console.log("\nStack trace (most recent call first):");
   try {
-    const d = new Date(iso);
-    return d.toLocaleString("en-US", {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  } catch {
-    return iso;
-  }
-}
-
-async function cmdDashboard() {
-  const data = (await call("/api/dashboard")) as Record<string, unknown>;
-  if (IS_JSON) {
-    out(data);
-    return;
-  }
-
-  console.log("╔══════════════════════════════════════════╗");
-  console.log("║        HiAi Observe Dashboard            ║");
-  console.log("╚══════════════════════════════════════════╝");
-  console.log();
-
-  const kv: Array<[string, string]> = [];
-  if (typeof data.errorCount24h === "number") kv.push(["Errors (24h)", String(data.errorCount24h)]);
-  if (typeof data.traceCount24h === "number") kv.push(["Traces (24h)", String(data.traceCount24h)]);
-  if (typeof data.uptimePercentage === "number")
-    kv.push(["Uptime %", `${data.uptimePercentage.toFixed(2)}%`]);
-  if (typeof data.activeContainers === "number")
-    kv.push(["Active Containers", String(data.activeContainers)]);
-  if (typeof data.activeAlerts === "number") kv.push(["Active Alerts", String(data.activeAlerts)]);
-
-  for (const [k, v] of kv) {
-    console.log(`${pad(k, 18)} ${v}`);
-  }
-
-  const recent = data.recentIssues as Issue[] | undefined;
-  if (recent && recent.length > 0) {
-    console.log();
-    console.log("Recent Issues:");
-    table(
-      recent.map((i) => ({
-        id: i.id.slice(0, 8),
-        title: truncate(i.title, 35),
-        level: i.level,
-        status: i.status,
-        count: String(i.count),
-        last: fmtDate(i.lastSeen),
-      })),
-      [
-        { key: "id", header: "ID", width: 10 },
-        { key: "title", header: "Title", width: 37 },
-        { key: "level", header: "Level", width: 7 },
-        { key: "status", header: "Status", width: 10 },
-        { key: "count", header: "Count", width: 6 },
-        { key: "last", header: "Last Seen", width: 16 },
-      ],
-    );
-  }
-
-  const errorBuckets = data.errorBuckets as Array<{ hour: string; count: number }> | undefined;
-  if (errorBuckets && errorBuckets.length > 0) {
-    console.log();
-    console.log("Error Trend (24h):");
-    const maxCount = Math.max(...errorBuckets.map((b) => b.count));
-    const barWidth = 40;
-    for (const b of errorBuckets) {
-      const barLen = maxCount > 0 ? Math.round((b.count / maxCount) * barWidth) : 0;
-      const bar = "█".repeat(barLen);
-      const hour = new Date(b.hour).getHours().toString().padStart(2, "0") + ":00";
-      console.log(`${pad(hour, 6)} ${pad(bar, barWidth + 2)} ${String(b.count).padStart(3)}`);
+    const frames = JSON.parse(stackTrace) as Array<{
+      function?: string;
+      filename?: string;
+      lineno?: number;
+    }>;
+    for (const frame of frames.reverse()) {
+      console.log(
+        `  at ${frame.function ?? "?"} (${frame.filename ?? "?"}:${frame.lineno ?? "?"})`,
+      );
     }
-  }
-}
-
-async function cmdIssues(args: string[]) {
-  const status = extractFlag(args, "--status");
-  const level = extractFlag(args, "--level");
-  const search = extractFlag(args, "--search");
-  const limit = parseInt(extractFlag(args, "--limit") ?? "20", 10);
-
-  const data = (await call("/api/issues", { status, level, search, limit })) as {
-    issues?: Issue[];
-  };
-  if (IS_JSON) {
-    out(data);
-    return;
-  }
-
-  const issues = data.issues ?? [];
-  console.log(`Issues (${issues.length} shown):`);
-  table(
-    issues.map((i) => ({
-      id: i.id.slice(0, 8),
-      title: truncate(i.title, 40),
-      level: i.level,
-      status: i.status,
-      count: String(i.count),
-      last: fmtDate(i.lastSeen),
-    })),
-    [
-      { key: "id", header: "ID", width: 10 },
-      { key: "title", header: "Title", width: 42 },
-      { key: "level", header: "Level", width: 7 },
-      { key: "status", header: "Status", width: 10 },
-      { key: "count", header: "Count", width: 6 },
-      { key: "last", header: "Last Seen", width: 16 },
-    ],
-  );
-}
-
-async function cmdIssue(args: string[]) {
-  const id = args[0];
-  if (!id) {
-    console.error("Usage: hiai-observe issue <id>");
-    process.exit(1);
-  }
-  const data = await call(`/api/issues/${id}`);
-  if (IS_JSON) {
-    out(data);
-    return;
-  }
-
-  const issue = data as Record<string, unknown>;
-  console.log("╔══════════════════════════════════════════╗");
-  console.log("║           Issue Detail                   ║");
-  console.log("╚══════════════════════════════════════════╝");
-  console.log();
-  console.log(`${pad("ID:", 14)} ${issue.id}`);
-  console.log(`${pad("Title:", 14)} ${issue.title}`);
-  console.log(`${pad("Level:", 14)} ${issue.level}`);
-  console.log(`${pad("Status:", 14)} ${issue.status}`);
-  console.log(`${pad("Count:", 14)} ${issue.count}`);
-  console.log(`${pad("Created:", 14)} ${fmtDate(issue.createdAt as string)}`);
-  console.log(`${pad("Last Seen:", 14)} ${fmtDate(issue.lastSeen as string)}`);
-
-  const stackTrace = issue.stackTrace as string | undefined;
-  if (stackTrace) {
-    console.log();
-    console.log("Stack Trace:");
+  } catch {
     console.log(stackTrace);
   }
+}
 
-  const events = issue.events as Array<Record<string, unknown>> | undefined;
-  if (events && events.length > 0) {
-    console.log();
-    console.log(`Recent Events (${events.length}):`);
-    for (const ev of events.slice(0, 5)) {
-      const msg = truncate(String(ev.message ?? ev.errorMessage ?? "—"), 60);
-      console.log(`  [${fmtDate(ev.createdAt as string)}] ${msg}`);
+interface Host {
+  hostId: string;
+  osName?: string;
+  coreCount?: number;
+  uptimeSeconds?: number;
+}
+interface Container {
+  name: string;
+  status: string;
+  cpu_percent?: number;
+  memory_usage_mb?: number;
+}
+interface Gpu {
+  name?: string;
+}
+
+const commands: Record<string, () => Promise<void>> = {
+  dashboard: () =>
+    show(client.dashboard.get(), (d) => {
+      fields([
+        ["Errors (24h)", d.errorCount24h],
+        ["Traces (24h)", d.traceCount24h],
+        ["Uptime", percent(d.uptimePercent)],
+        ["Active containers", d.activeContainers],
+        ["Active alerts", d.alertCount],
+      ]);
+      console.log("\nRecent issues:");
+      table(d.recentIssues, [
+        ["ID", 36, (i) => i.id],
+        ["Title", 44, (i) => i.title],
+        ["Status", 10, (i) => i.status],
+        ["Count", 6, (i) => i.count],
+      ]);
+    }),
+
+  issues: () =>
+    show(
+      client.issues.list({
+        status: flag("--status"),
+        level: flag("--level"),
+        search: flag("--search"),
+        limit: limit(20),
+      }),
+      ({ data, total }) => {
+        console.log(`Issues (${data.length} of ${total}):`);
+        table(data, [
+          ["ID", 36, (i) => i.id],
+          ["Title", 44, (i) => i.title],
+          ["Status", 10, (i) => i.status],
+          ["Count", 6, (i) => i.count],
+          ["Last seen (UTC)", 19, (i) => date(i.lastSeen)],
+        ]);
+      },
+    ),
+
+  issue: () =>
+    show(client.issues.get(requireArg("issue <issue id>")), (issue) => {
+      fields([
+        ["ID", issue.id],
+        ["Title", issue.title],
+        ["Status", issue.status],
+        ["Count", issue.count],
+        ["First seen (UTC)", date(issue.firstSeen)],
+        ["Last seen (UTC)", date(issue.lastSeen)],
+      ]);
+      printStack(issue.events[0]?.stackTrace);
+      console.log("\nRecent events:");
+      table(issue.events.slice(0, 5), [
+        ["Time (UTC)", 19, (e) => date(e.createdAt)],
+        ["Level", 7, (e) => e.level],
+        ["Message", 80, (e) => e.message ?? "-"],
+      ]);
+    }),
+
+  "ai-cost": async () => {
+    const groupBy = flag("--group-by") ?? "model";
+    const projectId = flag("--project") ?? (await client.projects.list()).projects[0]?.id;
+    if (!projectId) throw new Error("No project found. Pass --project <id>.");
+    const query = new URLSearchParams({ projectId, groupBy });
+    for (const name of ["from", "to"]) {
+      const value = flag(`--${name}`);
+      if (value) query.set(name, value);
     }
-  }
-}
+    type Usage = {
+      groupKey: string;
+      requestCount: number;
+      totalTokens: number;
+      estimatedCostUsd: number;
+    };
+    await show(get<{ tokenUsage: Usage[] }>(`/api/traces/stats?${query}`), ({ tokenUsage }) => {
+      console.log(`AI cost by ${groupBy} (estimated from list prices):`);
+      table(tokenUsage, [
+        [groupBy, 30, (u) => u.groupKey],
+        ["Calls", 7, (u) => u.requestCount],
+        ["Tokens", 10, (u) => u.totalTokens],
+        ["Cost", 10, (u) => `$${u.estimatedCostUsd.toFixed(4)}`],
+      ]);
+    });
+  },
 
-async function cmdAiCost(args: string[]) {
-  const groupBy = extractFlag(args, "--group-by") ?? "model";
-  const from = extractFlag(args, "--from");
-  const to = extractFlag(args, "--to");
-  const projectId = await resolveProjectId(extractFlag(args, "--project"));
+  traces: () =>
+    show(
+      client.traces.list({
+        workflowName: flag("--workflow"),
+        agentName: flag("--agent"),
+        status: flag("--status"),
+        limit: limit(20),
+      }),
+      ({ data, total }) => {
+        console.log(`Spans (${data.length} of ${total}):`);
+        table(data, [
+          ["Trace ID", 32, (t) => t.traceId],
+          ["Name", 40, (t) => t.name],
+          ["Status", 7, (t) => t.status ?? "-"],
+          ["Duration", 9, (t) => (t.durationMs == null ? "-" : `${t.durationMs}ms`)],
+          ["Received (UTC)", 19, (t) => date(t.createdAt)],
+        ]);
+      },
+    ),
 
-  const data = await call("/api/traces/stats", { projectId, groupBy, from, to });
-  if (IS_JSON) {
-    out(data);
-    return;
-  }
+  trace: () => {
+    const path = `/api/traces/${encodeURIComponent(requireArg("trace <traceId>"))}`;
+    type Span = { name: string; status?: string; durationMs?: number; startTime: string };
+    return show(get<{ traceId: string; spans: Span[] }>(path), ({ traceId, spans }) => {
+      console.log(`Trace ${traceId} (${spans.length} spans):`);
+      table(spans, [
+        ["Started (UTC)", 19, (s) => date(s.startTime)],
+        ["Name", 50, (s) => s.name],
+        ["Status", 7, (s) => s.status ?? "-"],
+        ["Duration", 9, (s) => (s.durationMs == null ? "-" : `${s.durationMs}ms`)],
+      ]);
+    });
+  },
 
-  console.log(`AI Cost (grouped by ${groupBy}):`);
-  console.log();
+  uptime: () =>
+    show(Promise.all([client.monitors.list(), client.dashboard.get()]), ([list, dashboard]) => {
+      const up = new Map(dashboard.monitorStatuses.map((m) => [m.id, m.isUp]));
+      console.log(`Uptime monitors (${list.monitors.length}):`);
+      table(list.monitors, [
+        ["Name", 28, (m) => m.name],
+        ["Type", 8, (m) => m.type],
+        ["Status", 8, (m) => (!m.active ? "paused" : up.get(m.id) ? "up" : "down")],
+        ["24h", 7, (m) => percent(m.uptime24h)],
+        ["URL", 50, (m) => m.url],
+      ]);
+    }),
 
-  const stats = (data as Record<string, unknown>).tokenUsage as
-    | Array<Record<string, unknown>>
-    | undefined;
-  if (!stats || stats.length === 0) {
-    console.log("(no token usage in range)");
-    return;
-  }
+  logs: () => {
+    const query = new URLSearchParams({ limit: String(limit(50)) });
+    for (const [name, param] of [
+      ["--search", "search"],
+      ["--level", "level"],
+      ["--container", "container"],
+      ["--trace-id", "traceId"],
+    ] as const) {
+      const value = flag(name);
+      if (value) query.set(param, value);
+    }
+    type Log = { timestamp: string; level?: string; containerName: string; message: string };
+    return show(get<{ data: { logs: Log[] } }>(`/api/logs?${query}`), ({ data }) => {
+      console.log(`Logs (${data.logs.length}):`);
+      for (const log of data.logs) {
+        const level = pad((log.level ?? "-").toLowerCase(), 5);
+        console.log(
+          `${date(log.timestamp)}  ${level}  ${pad(log.containerName, 20)}  ${log.message}`,
+        );
+      }
+    });
+  },
 
-  table(
-    stats.map((s) => ({
-      name: truncate(String(s.groupKey ?? "—"), 25),
-      calls: String(s.requestCount ?? 0),
-      tokens: String(s.totalTokens ?? 0),
-      cost: `$${Number(s.estimatedCostUsd ?? 0).toFixed(4)}`,
-    })),
-    [
-      { key: "name", header: groupBy.charAt(0).toUpperCase() + groupBy.slice(1), width: 27 },
-      { key: "calls", header: "Calls", width: 7 },
-      { key: "tokens", header: "Tokens", width: 10 },
-      { key: "cost", header: "Cost", width: 10 },
-    ],
-  );
-}
+  infra: () =>
+    show(
+      Promise.all([
+        get<{ hosts: Host[] }>("/api/infrastructure/hosts"),
+        get<{ containers: Container[] }>("/api/infrastructure/containers"),
+        get<{ gpus: Gpu[] }>("/api/infrastructure/gpu"),
+      ]).then(([hosts, containers, gpus]) => ({ ...hosts, ...containers, ...gpus })),
+      ({ hosts, containers, gpus }) => {
+        console.log("Hosts:");
+        table(hosts, [
+          ["Host", 20, (h) => h.hostId],
+          ["OS", 44, (h) => h.osName ?? "-"],
+          ["Cores", 5, (h) => h.coreCount ?? "-"],
+          ["Uptime", 10, (h) => `${((h.uptimeSeconds ?? 0) / 86_400).toFixed(1)}d`],
+        ]);
+        console.log("\nContainers:");
+        table(containers, [
+          ["Container", 36, (c) => c.name],
+          ["Status", 10, (c) => c.status],
+          ["CPU", 7, (c) => percent(c.cpu_percent)],
+          ["Memory", 10, (c) => `${Math.round(c.memory_usage_mb ?? 0)} MB`],
+        ]);
+        if (gpus.length > 0) {
+          console.log("\nGPUs:");
+          table(gpus, [["Name", 40, (g) => g.name ?? "-"]]);
+        }
+      },
+    ),
 
-async function cmdTraces(args: string[]) {
-  const workflowName = extractFlag(args, "--workflow");
-  const agentName = extractFlag(args, "--agent");
-  const status = extractFlag(args, "--status");
-  const limit = parseInt(extractFlag(args, "--limit") ?? "20", 10);
+  alerts: () =>
+    show(
+      Promise.all([client.alerts.list(), client.alerts.history({ limit: limit(20) })]).then(
+        ([rules, history]) => ({ rules: rules.items, history: history.items }),
+      ),
+      ({ rules, history }) => {
+        const names = new Map(rules.map((rule) => [rule.id, rule.name]));
+        console.log("Alert rules:");
+        table(rules, [
+          ["Name", 30, (r) => r.name],
+          ["Severity", 8, (r) => r.severity],
+          ["Condition", 32, ({ condition: c }) => `${c.type} ${c.operator} ${c.threshold}`],
+          ["Active", 6, (r) => (r.isActive ? "yes" : "no")],
+        ]);
+        console.log("\nRecent history:");
+        table(history, [
+          ["Alert", 30, (h) => names.get(h.alertId) ?? h.alertId],
+          ["Triggered (UTC)", 19, (h) => date(h.triggeredAt)],
+          ["Resolved (UTC)", 19, (h) => date(h.resolvedAt)],
+        ]);
+      },
+    ),
 
-  const data = (await call("/api/traces", { workflowName, agentName, status, limit })) as {
-    traces?: Trace[];
-  };
-  if (IS_JSON) {
-    out(data);
-    return;
-  }
-
-  const traces = data.traces ?? [];
-  console.log(`Traces (${traces.length} shown):`);
-  table(
-    traces.map((t) => ({
-      id: t.id.slice(0, 8),
-      workflow: truncate(t.workflowName ?? "—", 20),
-      agent: truncate(t.agentName ?? "—", 15),
-      status: t.status,
-      latency: t.latencyMs ? `${t.latencyMs}ms` : "—",
-      start: fmtDate(t.startTime),
-    })),
-    [
-      { key: "id", header: "ID", width: 10 },
-      { key: "workflow", header: "Workflow", width: 22 },
-      { key: "agent", header: "Agent", width: 17 },
-      { key: "status", header: "Status", width: 10 },
-      { key: "latency", header: "Latency", width: 10 },
-      { key: "start", header: "Started", width: 16 },
-    ],
-  );
-}
-
-async function cmdUptime() {
-  const data = (await call("/api/monitors")) as { monitors?: Monitor[] };
-  if (IS_JSON) {
-    out(data);
-    return;
-  }
-
-  const monitors = data.monitors ?? [];
-  console.log(`Uptime Monitors (${monitors.length}):`);
-  table(
-    monitors.map((m) => ({
-      name: truncate(m.name, 25),
-      type: m.type,
-      status: m.status,
-      uptime: m.uptimePercentage !== undefined ? `${m.uptimePercentage.toFixed(2)}%` : "—",
-      last: m.lastCheckedAt ? fmtDate(m.lastCheckedAt) : "—",
-    })),
-    [
-      { key: "name", header: "Name", width: 27 },
-      { key: "type", header: "Type", width: 8 },
-      { key: "status", header: "Status", width: 10 },
-      { key: "uptime", header: "Uptime", width: 10 },
-      { key: "last", header: "Last Check", width: 16 },
-    ],
-  );
-}
-
-async function cmdLogs(args: string[]) {
-  const search = extractFlag(args, "--search");
-  const level = extractFlag(args, "--level");
-  const container = extractFlag(args, "--container");
-  const limit = parseInt(extractFlag(args, "--limit") ?? "50", 10);
-
-  const data = (await call("/api/logs", { search, level, container, limit })) as {
-    logs?: LogEntry[];
-  };
-  if (IS_JSON) {
-    out(data);
-    return;
-  }
-
-  const logs = data.logs ?? [];
-  console.log(`Logs (${logs.length} shown):`);
-  for (const log of logs) {
-    const levelColor =
-      log.level === "error"
-        ? "\x1b[31m"
-        : log.level === "warn"
-          ? "\x1b[33m"
-          : log.level === "info"
-            ? "\x1b[32m"
-            : "\x1b[36m";
-    const reset = "\x1b[0m";
-    console.log(
-      `${levelColor}[${log.level.padEnd(5)}]${reset} ${fmtDate(log.timestamp)} ${pad(log.container, 15)} ${truncate(log.message, 80)}`,
-    );
-  }
-}
-
-async function cmdInfra() {
-  const [hosts, containers, gpu] = await Promise.all([
-    call("/api/infrastructure/hosts").catch((e) => ({ error: String(e) })),
-    call("/api/infrastructure/containers").catch((e) => ({ error: String(e) })),
-    call("/api/infrastructure/gpu").catch((e) => ({ error: String(e) })),
-  ]);
-
-  const data = { hosts, containers, gpu };
-  if (IS_JSON) {
-    out(data);
-    return;
-  }
-
-  console.log("╔══════════════════════════════════════════╗");
-  console.log("║        Infrastructure Status             ║");
-  console.log("╚══════════════════════════════════════════╝");
-  console.log();
-
-  const hostList = (hosts as Record<string, unknown>).hosts as
-    | Array<Record<string, unknown>>
-    | undefined;
-  if (hostList && hostList.length > 0) {
-    console.log("Hosts:");
-    table(
-      hostList.map((h) => ({
-        name: truncate(String(h.name ?? "—"), 20),
-        cpu: `${Number(h.cpuPercent ?? 0).toFixed(1)}%`,
-        mem: `${Number(h.memUsedGb ?? 0).toFixed(1)}/${Number(h.memTotalGb ?? 0).toFixed(1)} GB`,
-        disk: `${Number(h.diskUsedGb ?? 0).toFixed(1)}/${Number(h.diskTotalGb ?? 0).toFixed(1)} GB`,
-        uptime: fmtUptime(Number(h.uptimeSeconds ?? 0)),
-      })),
-      [
-        { key: "name", header: "Host", width: 22 },
-        { key: "cpu", header: "CPU", width: 8 },
-        { key: "mem", header: "Memory", width: 18 },
-        { key: "disk", header: "Disk", width: 18 },
-        { key: "uptime", header: "Uptime", width: 12 },
-      ],
-    );
-    console.log();
-  }
-
-  const containerList = (containers as Record<string, unknown>).containers as
-    | Array<Record<string, unknown>>
-    | undefined;
-  if (containerList && containerList.length > 0) {
-    console.log("Containers:");
-    table(
-      containerList.map((c) => ({
-        name: truncate(String(c.name ?? "—"), 25),
-        status: String(c.status ?? "—"),
-        cpu: `${Number(c.cpuPercent ?? 0).toFixed(1)}%`,
-        mem: `${Number(c.memUsageMb ?? 0).toFixed(0)} MB`,
-      })),
-      [
-        { key: "name", header: "Container", width: 27 },
-        { key: "status", header: "Status", width: 10 },
-        { key: "cpu", header: "CPU", width: 8 },
-        { key: "mem", header: "Memory", width: 12 },
-      ],
-    );
-    console.log();
-  }
-
-  const gpuList = (gpu as Record<string, unknown>).gpus as
-    | Array<Record<string, unknown>>
-    | undefined;
-  if (gpuList && gpuList.length > 0) {
-    console.log("GPUs:");
-    table(
-      gpuList.map((g) => ({
-        name: truncate(String(g.name ?? "—"), 25),
-        util: `${Number(g.utilizationPercent ?? 0).toFixed(0)}%`,
-        mem: `${Number(g.memoryUsedMb ?? 0).toFixed(0)}/${Number(g.memoryTotalMb ?? 0).toFixed(0)} MB`,
-        temp: `${Number(g.temperatureC ?? 0).toFixed(0)}°C`,
-      })),
-      [
-        { key: "name", header: "GPU", width: 27 },
-        { key: "util", header: "Util", width: 6 },
-        { key: "mem", header: "Memory", width: 20 },
-        { key: "temp", header: "Temp", width: 8 },
-      ],
-    );
-  }
-}
-
-async function cmdAlerts(args: string[]) {
-  const limit = parseInt(extractFlag(args, "--limit") ?? "20", 10);
-
-  const [rules, history] = await Promise.all([
-    call("/api/alerts"),
-    call("/api/alerts/history", { limit }).catch((e) => ({ error: String(e) })),
-  ]);
-
-  const data = { rules, history };
-  if (IS_JSON) {
-    out(data);
-    return;
-  }
-
-  console.log("╔══════════════════════════════════════════╗");
-  console.log("║           Alerts Status                  ║");
-  console.log("╚══════════════════════════════════════════╝");
-  console.log();
-
-  const ruleList = (rules as Record<string, unknown>).alerts as
-    | Array<Record<string, unknown>>
-    | undefined;
-  if (ruleList && ruleList.length > 0) {
-    console.log("Alert Rules:");
-    table(
-      ruleList.map((r) => ({
-        name: truncate(String(r.name ?? "—"), 25),
-        condition: String(r.conditionType ?? "—"),
-        threshold: String(r.threshold ?? "—"),
-        channel: String(r.channelType ?? "—"),
-        enabled: r.enabled ? "yes" : "no",
-      })),
-      [
-        { key: "name", header: "Name", width: 27 },
-        { key: "condition", header: "Condition", width: 12 },
-        { key: "threshold", header: "Threshold", width: 12 },
-        { key: "channel", header: "Channel", width: 10 },
-        { key: "enabled", header: "Enabled", width: 8 },
-      ],
-    );
-    console.log();
-  }
-
-  const histList = (history as Record<string, unknown>).history as
-    | Array<Record<string, unknown>>
-    | undefined;
-  if (histList && histList.length > 0) {
-    console.log("Recent History:");
-    table(
-      histList.map((h) => ({
-        alert: truncate(String(h.alertName ?? "—"), 25),
-        triggered: fmtDate(h.triggeredAt as string),
-        resolved: h.resolvedAt ? fmtDate(h.resolvedAt as string) : "—",
-        message: truncate(String(h.message ?? "—"), 30),
-      })),
-      [
-        { key: "alert", header: "Alert", width: 27 },
-        { key: "triggered", header: "Triggered", width: 16 },
-        { key: "resolved", header: "Resolved", width: 16 },
-        { key: "message", header: "Message", width: 32 },
-      ],
-    );
-  }
-}
-
-async function cmdHealth() {
-  const data = await call("/health");
-  if (IS_JSON) {
-    out(data);
-    return;
-  }
-
-  console.log("╔══════════════════════════════════════════╗");
-  console.log("║           Health Check                   ║");
-  console.log("╚══════════════════════════════════════════╝");
-  console.log();
-  console.log(`${pad("Status:", 14)} ${(data as Record<string, unknown>).status ?? "OK"}`);
-  console.log(`${pad("URL:", 14)} ${BASE_URL}`);
-  console.log(`${pad("Timestamp:", 14)} ${new Date().toISOString()}`);
-}
-
-function extractFlag(args: string[], flag: string): string | undefined {
-  const idx = args.indexOf(flag);
-  if (idx !== -1 && idx + 1 < args.length) {
-    return args[idx + 1];
-  }
-  return undefined;
-}
-
-function fmtUptime(seconds: number): string {
-  const days = Math.floor(seconds / 86400);
-  const hours = Math.floor((seconds % 86400) / 3600);
-  const mins = Math.floor((seconds % 3600) / 60);
-  if (days > 0) return `${days}d ${hours}h`;
-  if (hours > 0) return `${hours}h ${mins}m`;
-  return `${mins}m`;
-}
+  health: () =>
+    show(get<{ status: string; version?: string }>("/api/health"), (h) =>
+      fields([
+        ["Status", h.status],
+        ["Version", h.version ?? "-"],
+        ["URL", BASE_URL],
+      ]),
+    ),
+};
 
 const HELP = `
 hiai-observe CLI — Thin command-line interface for HiAi Observe
@@ -594,9 +334,10 @@ Commands:
   issues [opts]          List error-tracking issues
   issue <id>             Show full detail for one issue
   ai-cost [opts]         AI/LLM token usage and estimated cost
-  traces [opts]          List recent AI/agent traces
+  traces [opts]          List recent spans
+  trace <traceId>        Show every span of one trace
   uptime                 Uptime monitors and current status
-  logs [opts]            Search stored container logs
+  logs [opts]            Search container, OTLP and Sentry logs
   infra                  Host resources, containers, and GPU stats
   alerts [opts]          Alert rules and recent history
   health                 Quick connectivity check
@@ -626,6 +367,7 @@ Logs options:
   --search <text>
   --level <level>
   --container <name>
+  --trace-id <hex32>
   --limit <n>            (default 50)
 
 Alerts options:
@@ -638,68 +380,32 @@ Environment:
 Examples:
   HIAI_OBSERVE_API_KEY=ho_... hiai-observe dashboard
   hiai-observe issues --status unresolved --limit 10
-  hiai-observe issue abc123
-  hiai-observe ai-cost --group-by workflow --from 2024-01-01
+  hiai-observe issue <issue id>
+  hiai-observe ai-cost --group-by workflow --from 2026-12-01
   hiai-observe logs --search "error" --level error --limit 20
 `;
 
-async function main() {
-  const args = process.argv.slice(2);
-  const cmd = args[0];
-  const rest = args.slice(1);
-
-  if (!cmd || cmd === "--help" || cmd === "-h") {
+async function main(): Promise<void> {
+  const name = argv[0];
+  if (!name || name === "--help" || name === "-h") {
     console.log(HELP);
-    process.exit(0);
+    return;
   }
-
+  const command = Object.hasOwn(commands, name) ? commands[name] : undefined;
+  if (!command) {
+    console.error(`Unknown command: ${name}. Run hiai-observe --help.`);
+    process.exitCode = 1;
+    return;
+  }
   try {
-    switch (cmd) {
-      case "dashboard":
-        await cmdDashboard();
-        break;
-      case "issues":
-        await cmdIssues(rest);
-        break;
-      case "issue":
-        await cmdIssue(rest);
-        break;
-      case "ai-cost":
-        await cmdAiCost(rest);
-        break;
-      case "traces":
-        await cmdTraces(rest);
-        break;
-      case "uptime":
-        await cmdUptime();
-        break;
-      case "logs":
-        await cmdLogs(rest);
-        break;
-      case "infra":
-        await cmdInfra();
-        break;
-      case "alerts":
-        await cmdAlerts(rest);
-        break;
-      case "health":
-        await cmdHealth();
-        break;
-      default:
-        console.error(`Unknown command: ${cmd}`);
-        console.log(HELP);
-        process.exit(1);
-    }
+    await command();
   } catch (err) {
-    if (IS_JSON) {
-      console.log(
-        JSON.stringify({ error: err instanceof Error ? err.message : String(err) }, null, 2),
-      );
-    } else {
-      console.error(`\x1b[31mError:\x1b[0m ${err instanceof Error ? err.message : String(err)}`);
-    }
-    process.exit(1);
+    const message =
+      err instanceof HiaiError ? `HTTP ${err.status}: ${err.message}` : (err as Error).message;
+    if (IS_JSON) console.log(JSON.stringify({ error: message }, null, 2));
+    else console.error(`Error: ${message}`);
+    process.exitCode = 1;
   }
 }
 
-main();
+await main();

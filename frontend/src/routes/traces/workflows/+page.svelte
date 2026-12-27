@@ -3,7 +3,6 @@ import { getTraces, type Trace } from "#lib/api.js";
 import { formatDuration, timeAgo } from "#lib/utils.js";
 
 let traces = $state<Trace[]>([]);
-let total = $state(0);
 let loading = $state(true);
 let error = $state<string | null>(null);
 let timeRange = $state("7d");
@@ -18,9 +17,8 @@ async function load(silent = false) {
   try {
     if (!silent) loading = true;
     error = null;
-    const result = await getTraces({ limit: 200, from: getTimeFrom() } as any);
+    const result = await getTraces({ limit: 200, from: getTimeFrom() });
     traces = result.traces || [];
-    total = result.total;
   } catch (e) {
     error = e instanceof Error ? e.message : "Failed to load";
   } finally {
@@ -59,8 +57,15 @@ const workflowData = $derived.by(() => {
     string,
     { runs: number; successes: number; durations: number[]; lastRun: string }
   >();
+  // One run per trace: its longest span that names the workflow.
+  const runs = new Map<string, Trace>();
   for (const t of traces) {
-    const name = (t as any).workflow || t.name || "unknown";
+    if (t.workflow && t.duration_ms >= (runs.get(t.trace_id)?.duration_ms ?? 0)) {
+      runs.set(t.trace_id, t);
+    }
+  }
+  for (const t of runs.values()) {
+    const name = t.workflow ?? "";
     const entry = map.get(name) || { runs: 0, successes: 0, durations: [], lastRun: t.start_time };
     entry.runs++;
     entry.durations.push(t.duration_ms || 0);
@@ -99,7 +104,7 @@ function rateColor(rate: number): string {
   <div class="flex items-end justify-between">
     <div>
       <h1 class="text-2xl font-bold text-[var(--foreground)]">Workflow Analytics</h1>
-      <p class="mt-1 text-sm text-[var(--muted-foreground)]">{total} traces across {workflowData.length} workflows</p>
+      <p class="mt-1 text-sm text-[var(--muted-foreground)]">{workflowData.length} workflows in the latest {traces.length} spans</p>
     </div>
     <div class="flex gap-1">
       {#each ["24h", "7d", "30d"] as range (range)}

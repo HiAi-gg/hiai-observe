@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-27
+
+### Changed
+- Dashboard moved from `@hiai-gg/hiai-ui` 0.1.3 to 1.9.0. Confirm dialogs, toasts, badges, the theme switch and the mobile menu now come from the package.
+
+### Fixed
+- Light mode works: the dark-only palette no longer stays on after switching.
+- Phones get a top bar with a slide-out menu instead of a fixed sidebar. It closes on an outside tap, Escape and navigation.
+- Status badges show the real status (`unresolved`, `ok`) instead of `error` or `active`.
+- Sign-in field labels are readable, and text on primary buttons has enough contrast.
+
 ## [0.2.4] - 2026-12-21
 
 ### Security

@@ -1,9 +1,9 @@
 <script lang="ts">
-import { goto } from "$app/navigation";
 import Pagination from "#lib/adapters/PaginationAdapter.svelte";
 import StatusBadge from "#lib/adapters/StatusBadgeAdapter.svelte";
 import { getTraces, type Trace } from "#lib/api.js";
 import { formatDuration, timeAgo } from "#lib/utils.js";
+import { goto } from "$app/navigation";
 
 let traces = $state<Trace[]>([]);
 let total = $state(0);
@@ -61,7 +61,7 @@ function durationColor(ms: number): string {
 
 <svelte:head><title>Traces | HiAi Observe</title></svelte:head>
 
-<div class="p-6 max-w-[1400px] mx-auto space-y-6">
+<div class="md:p-6 max-w-[1400px] mx-auto space-y-6">
   <!-- Header -->
   <div class="flex items-end justify-between">
     <div>
@@ -72,10 +72,10 @@ function durationColor(ms: number): string {
 
   <!-- Error banner -->
   {#if error}
-    <div class="flex items-center gap-3 rounded-lg border border-[var(--destructive)]/50 bg-[color-mix(in_oklch,var(--destructive)_18%,transparent)] px-4 py-3 text-sm text-[var(--destructive)]">
+    <div class="flex items-center gap-3 rounded-lg border border-[var(--destructive)]/50 bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)] px-4 py-3 text-sm text-[var(--destructive)]">
       <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
       <span class="flex-1">{error}</span>
-      <button type="button" onclick={() => load()} class="rounded border border-[var(--destructive)]/50 px-2.5 py-1 text-xs text-[var(--destructive)] hover:bg-[color-mix(in_oklch,var(--destructive)_18%,transparent)] transition-colors">Retry</button>
+      <button type="button" onclick={() => load()} class="rounded border border-[var(--destructive)]/50 px-2.5 py-1 text-xs text-[var(--destructive)] hover:bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)] transition-colors">Retry</button>
     </div>
   {/if}
 

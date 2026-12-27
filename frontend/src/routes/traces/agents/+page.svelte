@@ -129,16 +129,16 @@ function rateColor(rate: number): string {
       {#each ["1h", "6h", "24h", "7d", "30d"] as range (range)}
         <button type="button"
           onclick={() => timeRange = range}
-          class="rounded-md px-3 py-1.5 text-xs font-medium transition-colors {timeRange === range ? 'bg-[var(--primary)] text-white' : 'text-[var(--muted-foreground)] hover:bg-[var(--accent)]'}"
+          class="rounded-md px-3 py-1.5 text-xs font-medium transition-colors {timeRange === range ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)] hover:bg-[var(--accent)]'}"
         >{range}</button>
       {/each}
     </div>
   </div>
 
   {#if error}
-    <div class="flex items-center gap-3 rounded-lg border border-[var(--destructive)]/50 bg-[color-mix(in_oklch,var(--destructive)_18%,transparent)] px-4 py-3 text-sm text-[var(--destructive)]">
+    <div class="flex items-center gap-3 rounded-lg border border-[var(--destructive)]/50 bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)] px-4 py-3 text-sm text-[var(--destructive)]">
       <span class="flex-1">{error}</span>
-      <button type="button" onclick={() => load()} class="rounded border border-[var(--destructive)]/50 px-2.5 py-1 text-xs hover:bg-[color-mix(in_oklch,var(--destructive)_18%,transparent)]">Retry</button>
+      <button type="button" onclick={() => load()} class="rounded border border-[var(--destructive)]/50 px-2.5 py-1 text-xs hover:bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)]">Retry</button>
     </div>
   {/if}
 

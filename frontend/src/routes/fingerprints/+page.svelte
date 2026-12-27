@@ -170,7 +170,7 @@ async function handleDelete(id: string) {
   <title>Fingerprint Rules | HiAi Observe</title>
 </svelte:head>
 
-<div class="p-6 max-w-[1400px] mx-auto space-y-6">
+<div class="md:p-6 max-w-[1400px] mx-auto space-y-6">
   <!-- Header -->
   <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
     <div>
@@ -193,7 +193,7 @@ async function handleDelete(id: string) {
       <button type="button"
         onclick={openCreate}
         disabled={!activeProjectId}
-        class="inline-flex items-center gap-2 rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-medium text-white hover:bg-[var(--primary-hover)] disabled:opacity-40 transition-colors"
+        class="inline-flex items-center gap-2 rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-medium text-[var(--primary-foreground)] hover:bg-[var(--primary-hover)] disabled:opacity-40 transition-colors"
       >
         <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
@@ -205,12 +205,12 @@ async function handleDelete(id: string) {
 
   <!-- Error banner -->
   {#if error}
-    <div class="flex items-center gap-3 rounded-lg border border-[var(--destructive)]/50 bg-[color-mix(in_oklch,var(--destructive)_18%,transparent)] px-4 py-3 text-sm text-[var(--destructive)]">
+    <div class="flex items-center gap-3 rounded-lg border border-[var(--destructive)]/50 bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)] px-4 py-3 text-sm text-[var(--destructive)]">
       <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
         <circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" />
       </svg>
       <span class="flex-1">{error}</span>
-      <button type="button" onclick={() => load()} class="rounded border border-[var(--destructive)]/50 px-2.5 py-1 text-xs text-[var(--destructive)] hover:bg-[color-mix(in_oklch,var(--destructive)_18%,transparent)] transition-colors">Retry</button>
+      <button type="button" onclick={() => load()} class="rounded border border-[var(--destructive)]/50 px-2.5 py-1 text-xs text-[var(--destructive)] hover:bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)] transition-colors">Retry</button>
     </div>
   {/if}
 
@@ -263,9 +263,9 @@ async function handleDelete(id: string) {
                   <td class="px-4 py-3.5">
                     <button type="button"
                       onclick={() => handleToggleActive(rule)}
-                      class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors {rule.isActive ? 'bg-emerald-500/10 text-emerald-400' : 'bg-red-500/10 text-red-400'}"
+                      class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium transition-colors {rule.isActive ? 'bg-success/10 text-success' : 'bg-destructive/10 text-destructive'}"
                     >
-                      <span class="h-1.5 w-1.5 rounded-full {rule.isActive ? 'bg-emerald-400' : 'bg-red-400'}"></span>
+                      <span class="h-1.5 w-1.5 rounded-full {rule.isActive ? 'bg-success' : 'bg-destructive'}"></span>
                       {rule.isActive ? 'Active' : 'Inactive'}
                     </button>
                   </td>
@@ -335,12 +335,12 @@ async function handleDelete(id: string) {
                 bind:value={pattern}
                 placeholder="e.g. Minified React error #\d+"
                 class="w-full font-mono text-sm rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-[var(--foreground)] focus:border-[var(--primary)] focus:outline-none"
-                class:border-red-500={regexError}
+                class:border-destructive={regexError}
               />
               {#if regexError}
-                <p class="text-xs text-red-400 font-medium mt-1">{regexError}</p>
+                <p class="text-xs text-destructive font-medium mt-1">{regexError}</p>
               {:else if pattern}
-                <p class="text-xs text-emerald-400 font-medium mt-1">✓ Valid regular expression</p>
+                <p class="text-xs text-success font-medium mt-1">✓ Valid regular expression</p>
               {/if}
             </div>
 
@@ -378,7 +378,7 @@ async function handleDelete(id: string) {
               <button type="button"
                 onclick={handleSubmit}
                 disabled={submitting || !name.trim() || !pattern.trim() || !!regexError}
-                class="flex-1 rounded-lg bg-[var(--primary)] py-2 text-sm font-semibold text-white hover:bg-[var(--primary-hover)] disabled:opacity-40 transition-colors"
+                class="flex-1 rounded-lg bg-[var(--primary)] py-2 text-sm font-semibold text-[var(--primary-foreground)] hover:bg-[var(--primary-hover)] disabled:opacity-40 transition-colors"
               >
                 {submitting ? "Saving..." : "Save Rule"}
               </button>

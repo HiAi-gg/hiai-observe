@@ -1,3 +1,5 @@
+import { toast } from "@hiai-gg/hiai-ui/components/ui/sonner/index";
+
 declare const __HIAI_OBSERVE_API_KEY__: string;
 
 function getInjectedApiKey(): string {
@@ -43,28 +45,7 @@ export const apiKey = createLocalStorage("hiai-observe-api-key", getInjectedApiK
 export const sidebarOpen = createLocalStorage("hiai-observe-sidebar-open", true);
 export const currentProject = createLocalStorage<string>("hiai-observe-current-project", "");
 
-// Toast notification system
-interface ToastItem {
-  id: number;
-  message: string;
-  type: "success" | "error" | "info";
-}
-
-let toastId = 0;
-let toasts = $state<ToastItem[]>([]);
-
+/** Shows a toast through the hiai-ui Sonner host mounted in +layout.svelte. */
 export function showToast(message: string, type: "success" | "error" | "info" = "info") {
-  const id = ++toastId;
-  toasts = [...toasts, { id, message, type }];
-  setTimeout(() => {
-    toasts = toasts.filter((t) => t.id !== id);
-  }, 3000);
-}
-
-export function dismissToast(id: number) {
-  toasts = toasts.filter((t) => t.id !== id);
-}
-
-export function getToasts() {
-  return toasts;
+  toast[type](message, { duration: 3000 });
 }

@@ -236,12 +236,12 @@ function sparklinePath(data: number[]): string {
 <svelte:head><title>Uptime | HiAi Observe</title></svelte:head>
 
 <div class="space-y-4">
-  <div class="flex items-center justify-between">
+  <div class="flex flex-wrap items-center justify-between gap-3">
     <div class="flex items-center gap-3">
       <h1 class="text-2xl font-bold">Uptime Monitoring</h1>
       <button type="button"
         onclick={() => { showAddModal = true; }}
-        class="rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-medium text-white hover:bg-[var(--primary-hover)] transition-colors"
+        class="rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-medium text-[var(--primary-foreground)] hover:bg-[var(--primary-hover)] transition-colors"
       >
         Add Monitor
       </button>
@@ -252,7 +252,7 @@ function sparklinePath(data: number[]): string {
         {#each periods as period (period.label)}
           <button type="button"
             onclick={() => { selectedPeriod = period.label; }}
-            class="rounded-md px-3 py-1.5 text-xs font-medium transition-colors {selectedPeriod === period.label ? 'bg-[var(--primary)] text-white' : 'text-[var(--muted-foreground)] hover:text-[var(--muted-foreground)]'}"
+            class="rounded-md px-3 py-1.5 text-xs font-medium transition-colors {selectedPeriod === period.label ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)] hover:text-[var(--muted-foreground)]'}"
           >{period.label}</button>
         {/each}
       </div>
@@ -272,9 +272,9 @@ function sparklinePath(data: number[]): string {
   </div>
 
   {#if error}
-    <div class="flex items-center gap-3 rounded-lg border border-[var(--destructive)]/50 bg-[color-mix(in_oklch,var(--destructive)_18%,transparent)] px-4 py-3 text-sm text-[var(--destructive)]">
+    <div class="flex items-center gap-3 rounded-lg border border-[var(--destructive)]/50 bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)] px-4 py-3 text-sm text-[var(--destructive)]">
       <span class="flex-1">{error}</span>
-      <button type="button" onclick={() => load()} class="rounded border border-[var(--destructive)]/50 px-2.5 py-1 text-xs text-[var(--destructive)] hover:bg-[color-mix(in_oklch,var(--destructive)_18%,transparent)] transition-colors">Retry</button>
+      <button type="button" onclick={() => load()} class="rounded border border-[var(--destructive)]/50 px-2.5 py-1 text-xs text-[var(--destructive)] hover:bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)] transition-colors">Retry</button>
     </div>
   {/if}
 
@@ -289,7 +289,7 @@ function sparklinePath(data: number[]): string {
       <svg class="mb-4 h-12 w-12 text-[var(--muted-foreground)] opacity-40" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
       <p class="text-sm font-medium text-[var(--muted-foreground)]">No monitors configured yet</p>
       <p class="mt-1 text-xs text-[var(--muted-foreground)]">Add uptime monitors to track your services</p>
-      <button type="button" onclick={() => { showAddModal = true; }} class="mt-3 inline-block rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-medium text-white hover:bg-[var(--primary-hover)] transition-colors">
+      <button type="button" onclick={() => { showAddModal = true; }} class="mt-3 inline-block rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-medium text-[var(--primary-foreground)] hover:bg-[var(--primary-hover)] transition-colors">
         Add Monitor
       </button>
     </div>
@@ -367,7 +367,7 @@ function sparklinePath(data: number[]): string {
         </div>
 
         {#if addError}
-          <div class="mb-4 rounded-lg bg-[color-mix(in_oklch,var(--destructive)_18%,transparent)] p-3 text-sm text-[var(--destructive)]">
+          <div class="mb-4 rounded-lg bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)] p-3 text-sm text-[var(--destructive)]">
             {addError}
           </div>
         {/if}
@@ -475,7 +475,7 @@ function sparklinePath(data: number[]): string {
             <button type="button" onclick={() => { showAddModal = false; }} class="rounded-lg border border-[var(--border)] px-4 py-2 text-sm font-medium text-[var(--muted-foreground)] hover:bg-[var(--card)] transition-colors">
               Cancel
             </button>
-            <button type="submit" disabled={addLoading} class="rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-medium text-white hover:bg-[var(--primary-hover)] transition-colors disabled:opacity-50">
+            <button type="submit" disabled={addLoading} class="rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-medium text-[var(--primary-foreground)] hover:bg-[var(--primary-hover)] transition-colors disabled:opacity-50">
               {addLoading ? "Adding..." : "Add Monitor"}
             </button>
           </div>

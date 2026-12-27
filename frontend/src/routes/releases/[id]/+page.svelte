@@ -1,6 +1,4 @@
 <script lang="ts">
-import { goto } from "$app/navigation";
-import { page } from "$app/state";
 import Pagination from "#lib/adapters/PaginationAdapter.svelte";
 import StatusBadge from "#lib/adapters/StatusBadgeAdapter.svelte";
 import {
@@ -15,6 +13,8 @@ import {
 } from "#lib/api.js";
 import { currentProject, showToast } from "#lib/stores.svelte.js";
 import { timeAgo } from "#lib/utils.js";
+import { goto } from "$app/navigation";
+import { page } from "$app/state";
 
 const id: string = page.params.id ?? "";
 
@@ -93,21 +93,21 @@ function getProjectName(projId: string): string {
 }
 
 function healthColor(score: "green" | "yellow" | "red"): string {
-  if (score === "green") return "text-emerald-400";
-  if (score === "yellow") return "text-amber-400";
-  return "text-red-400";
+  if (score === "green") return "text-success";
+  if (score === "yellow") return "text-warning";
+  return "text-destructive";
 }
 
 function healthBg(score: "green" | "yellow" | "red"): string {
-  if (score === "green") return "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20";
-  if (score === "yellow") return "bg-amber-500/10 text-amber-400 border border-amber-500/20";
-  return "bg-red-500/10 text-red-400 border border-red-500/20";
+  if (score === "green") return "bg-success/10 text-success border border-success/20";
+  if (score === "yellow") return "bg-warning/10 text-warning border border-warning/20";
+  return "bg-destructive/10 text-destructive border border-destructive/20";
 }
 
 function envBadgeColor(env: string): string {
-  if (env === "production") return "bg-red-900/40 text-red-300";
-  if (env === "staging") return "bg-amber-900/40 text-amber-300";
-  return "bg-blue-900/40 text-blue-300";
+  if (env === "production") return "bg-destructive/10 text-destructive";
+  if (env === "staging") return "bg-warning/10 text-warning";
+  return "bg-info/10 text-info";
 }
 </script>
 
@@ -115,7 +115,7 @@ function envBadgeColor(env: string): string {
   <title>Release {release?.version ?? ""} | HiAi Observe</title>
 </svelte:head>
 
-<div class="p-6 max-w-[1400px] mx-auto space-y-6">
+<div class="md:p-6 max-w-[1400px] mx-auto space-y-6">
   <!-- Back Button & Header -->
   <div class="space-y-4">
     <button type="button"
@@ -131,7 +131,7 @@ function envBadgeColor(env: string): string {
     {#if loading}
       <div class="h-12 w-1/3 animate-pulse rounded bg-[var(--card)]"></div>
     {:else if error}
-      <div class="rounded-lg border border-[var(--destructive)]/50 bg-[color-mix(in_oklch,var(--destructive)_18%,transparent)] p-4 text-sm text-[var(--destructive)]">
+      <div class="rounded-lg border border-[var(--destructive)]/50 bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)] p-4 text-sm text-[var(--destructive)]">
         {error}
       </div>
     {:else if release}
@@ -250,7 +250,7 @@ function envBadgeColor(env: string): string {
                         <div class="flex items-center gap-2">
                           <span class="text-xs text-[var(--muted-foreground)]">{issue.type}</span>
                           {#if issue.environment}
-                            <span class="rounded-full px-1.5 py-0.5 text-[10px] font-medium {issue.environment === 'production' ? 'bg-red-900/40 text-red-300' : issue.environment === 'staging' ? 'bg-amber-900/40 text-amber-300' : 'bg-blue-900/40 text-blue-300'}">{issue.environment}</span>
+                            <span class="rounded-full px-1.5 py-0.5 text-[10px] font-medium {issue.environment === 'production' ? 'bg-destructive/10 text-destructive' : issue.environment === 'staging' ? 'bg-warning/10 text-warning' : 'bg-info/10 text-info'}">{issue.environment}</span>
                           {/if}
                         </div>
                       </div>

@@ -1,7 +1,7 @@
 <script lang="ts">
-import { goto } from "$app/navigation";
 import { type SearchResult, searchAll } from "#lib/api.js";
 import { debounce, timeAgo } from "#lib/utils.js";
+import { goto } from "$app/navigation";
 
 let query = $state("");
 let results = $state<SearchResult | null>(null);
@@ -58,7 +58,7 @@ const groupedIssues = $derived.by(() => {
 
 <svelte:head><title>Search | HiAi Observe</title></svelte:head>
 
-<div class="p-6 max-w-[1400px] mx-auto space-y-6">
+<div class="md:p-6 max-w-[1400px] mx-auto space-y-6">
   <!-- Header -->
   <div>
     <h1 class="text-2xl font-bold text-[var(--foreground)]">Search</h1>
@@ -86,7 +86,7 @@ const groupedIssues = $derived.by(() => {
 
   <!-- Error -->
   {#if error}
-    <div class="flex items-center gap-3 rounded-lg border border-[var(--destructive)]/50 bg-[color-mix(in_oklch,var(--destructive)_18%,transparent)] px-4 py-3 text-sm text-[var(--destructive)]">
+    <div class="flex items-center gap-3 rounded-lg border border-[var(--destructive)]/50 bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)] px-4 py-3 text-sm text-[var(--destructive)]">
       <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
       <span>{error}</span>
     </div>
@@ -121,7 +121,7 @@ const groupedIssues = $derived.by(() => {
                     <p class="text-xs text-[var(--muted-foreground)]">{issue.type} &middot; {issue.count} occurrences</p>
                   </div>
                   <div class="flex items-center gap-3">
-                    <span class="rounded-full px-2 py-0.5 text-xs font-medium {issue.status === 'resolved' ? 'bg-emerald-900/40 text-emerald-300' : issue.status === 'ignored' ? 'bg-slate-800/60 text-slate-400' : 'bg-red-900/40 text-red-300'}">{issue.status}</span>
+                    <span class="rounded-full px-2 py-0.5 text-xs font-medium {issue.status === 'resolved' ? 'bg-success/10 text-success' : issue.status === 'ignored' ? 'bg-muted text-muted-foreground' : 'bg-destructive/10 text-destructive'}">{issue.status}</span>
                     <span class="text-xs text-[var(--muted-foreground)]">{timeAgo(issue.lastSeen)}</span>
                   </div>
                 </button>

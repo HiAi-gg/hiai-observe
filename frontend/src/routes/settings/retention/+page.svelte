@@ -109,7 +109,7 @@ function getStorageForTable(tableName: string): StorageTable | undefined {
       <button type="button"
         onclick={loadData}
         disabled={!adminKey}
-        class="rounded-md bg-[var(--primary)] px-4 py-2 text-sm font-medium text-white hover:bg-[var(--primary-hover)] disabled:opacity-40"
+        class="rounded-md bg-[var(--primary)] px-4 py-2 text-sm font-medium text-[var(--primary-foreground)] hover:bg-[var(--primary-hover)] disabled:opacity-40"
       >
         Load
       </button>
@@ -120,7 +120,7 @@ function getStorageForTable(tableName: string): StorageTable | undefined {
   </div>
 
   {#if error}
-    <div class="flex items-center gap-3 rounded-lg border border-[var(--destructive)]/50 bg-[color-mix(in_oklch,var(--destructive)_18%,transparent)] px-4 py-3 text-sm text-[var(--destructive)]">
+    <div class="flex items-center gap-3 rounded-lg border border-[var(--destructive)]/50 bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)] px-4 py-3 text-sm text-[var(--destructive)]">
       <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
       <span>{error}</span>
     </div>
@@ -205,7 +205,7 @@ function getStorageForTable(tableName: string): StorageTable | undefined {
                   <button type="button"
                     onclick={() => saveRetention(table.tableName)}
                     disabled={saving}
-                    class="rounded bg-[var(--success)] px-2.5 py-1 text-xs font-medium text-white hover:bg-[var(--success)]/80 disabled:opacity-40"
+                    class="rounded bg-[var(--success)] px-2.5 py-1 text-xs font-medium text-[var(--success-foreground)] hover:bg-[var(--success)]/80 disabled:opacity-40"
                   >
                     {saving ? "..." : "Save"}
                   </button>

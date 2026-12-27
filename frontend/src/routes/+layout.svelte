@@ -1,16 +1,25 @@
 <script lang="ts">
 import "../app.css";
-import { goto } from "$app/navigation";
+import { Sonner } from "@hiai-gg/hiai-ui/components/ui/sonner/index";
+import { Sheet } from "@hiai-gg/hiai-ui/mobile";
+import { ThemeModeToggle } from "@hiai-gg/hiai-ui/theme";
+import { getProjects, type Project } from "#lib/api.js";
+import { currentProject, darkMode, sidebarOpen } from "#lib/stores.svelte.js";
+import { applyColorMode } from "#lib/theme.js";
+import { afterNavigate, goto } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { page } from "$app/state";
-import Toast from "#lib/adapters/ToastAdapter.svelte";
-import { getProjects, type Project } from "#lib/api.js";
-import { currentProject, darkMode, dismissToast, getToasts, sidebarOpen } from "#lib/stores.svelte.js";
 
 let { children } = $props();
 
 let projects = $state<Project[]>([]);
 let projectDropdownOpen = $state(false);
+let mobileNavOpen = $state(false);
+
+afterNavigate(() => {
+  mobileNavOpen = false;
+  projectDropdownOpen = false;
+});
 
 const currentProjectName = $derived(
   projects.find((p) => p.id === currentProject.current)?.name ?? "All Projects",
@@ -97,11 +106,6 @@ const navItems = [
   },
 ];
 
-function toggleDarkMode() {
-  darkMode.current = !darkMode.current;
-  document.documentElement.classList.toggle("dark", darkMode.current);
-}
-
 function toggleSidebar() {
   sidebarOpen.current = !sidebarOpen.current;
 }
@@ -161,22 +165,129 @@ function handleKeydown(e: KeyboardEvent) {
 }
 
 $effect(() => {
-  document.documentElement.classList.toggle("dark", darkMode.current);
+  applyColorMode(darkMode.current);
+});
+// Capture phase, so a click handled elsewhere still closes the project list.
+$effect(() => {
+  if (!projectDropdownOpen) return;
+  const close = (event: PointerEvent) => {
+    if (event.target instanceof Element && event.target.closest("[data-project-select]")) return;
+    projectDropdownOpen = false;
+  };
+  document.addEventListener("pointerdown", close, true);
+  return () => document.removeEventListener("pointerdown", close, true);
 });
 </script>
 
 <svelte:window onkeydown={handleKeydown} />
 
-{#if page.url.pathname.startsWith(resolve("/status")) || page.url.pathname.startsWith(resolve("/login"))}
+{#snippet projectSelect()}
+  <div class="relative" data-project-select>
+  <button type="button"
+    onclick={() => { projectDropdownOpen = !projectDropdownOpen; }}
+    aria-expanded={projectDropdownOpen}
+    class="flex w-full items-center justify-between rounded-md px-3 py-2 text-sm text-[var(--muted-foreground)] transition-colors hover:bg-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
+  >
+    <span class="truncate">{currentProjectName}</span>
+    <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+    </svg>
+  </button>
+  {#if projectDropdownOpen}
+    <div class="absolute inset-x-0 z-50 mt-1 rounded-md border border-[var(--border)] bg-[var(--card)] py-1 shadow-lg">
+      <button type="button"
+        onclick={() => selectProject("")}
+        class="flex w-full items-center px-3 py-2 text-sm text-[var(--muted-foreground)] hover:bg-[var(--accent)] {currentProject.current === '' ? 'text-[var(--primary)]' : ''}"
+      >
+        All Projects
+      </button>
+      {#each projects as project (project.id)}
+        <button type="button"
+          onclick={() => selectProject(project.id)}
+          class="flex w-full items-center px-3 py-2 text-sm text-[var(--muted-foreground)] hover:bg-[var(--accent)] {currentProject.current === project.id ? 'text-[var(--primary)]' : ''}"
+        >
+          {project.name}
+        </button>
+      {/each}
+      <div class="border-t border-[var(--border)]">
+        <a
+          href="{resolve('/settings')}#projects"
+          onclick={() => { projectDropdownOpen = false; }}
+          class="flex w-full items-center px-3 py-2 text-sm text-[var(--muted-foreground)] hover:bg-[var(--accent)]"
+        >
+          Manage projects
+        </a>
+      </div>
+    </div>
+  {/if}
+  </div>
+{/snippet}
+
+{#snippet navList(expanded: boolean)}
+  {#each navItems as item (item.href)}
+    {@const active = item.href === resolve("/") ? (page.url.pathname === item.href || page.url.pathname === `${item.href}/`) : page.url.pathname.startsWith(item.href)}
+    {@const hasChildren = 'children' in item && item.children}
+    <div>
+      <a
+        href={item.href}
+        class="flex items-center gap-3 rounded-md px-3 py-3 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-[var(--primary)] {active ? 'bg-[color-mix(in_oklch,var(--primary)_7%,transparent)] text-[var(--primary)]' : 'text-[var(--muted-foreground)] hover:bg-[var(--accent)] hover:text-[var(--foreground)]'} {!expanded ? 'justify-center' : ''}"
+        title="{item.label} (g+{'key' in item ? item.key : ''})"
+      >
+        <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+          <path stroke-linecap="round" stroke-linejoin="round" d={item.icon} />
+        </svg>
+        {#if expanded}
+          <span>{item.label}</span>
+        {/if}
+      </a>
+      {#if expanded && hasChildren && active}
+        <div class="ml-8 mt-0.5 space-y-0.5">
+          {#each item.children as child (child.href)}
+            {@const childActive = page.url.pathname === child.href}
+            <a
+              href={child.href}
+              class="flex items-center rounded-md px-3 py-2 text-xs font-medium transition-colors {childActive ? 'bg-[color-mix(in_oklch,var(--primary)_7%,transparent)] text-[var(--primary)]' : 'text-[var(--muted-foreground)] hover:text-[var(--muted-foreground)] hover:bg-[var(--accent)]'}"
+            >{child.label}</a>
+          {/each}
+        </div>
+      {/if}
+    </div>
+  {/each}
+{/snippet}
+
+{#snippet themeToggle()}
+  <ThemeModeToggle isDark={darkMode.current} size="lg" onToggle={(dark) => { darkMode.current = dark; }} />
+{/snippet}
+
+{#if page.url.pathname.startsWith(resolve("/login"))}
+  {@render children()}
+{:else if page.url.pathname.startsWith(resolve("/status"))}
   <div class="min-h-screen bg-slate-50 text-slate-900 overflow-y-auto">
     {@render children()}
   </div>
 {:else}
-  <a href="#main-content" class="sr-only focus:not-sr-only focus:absolute focus:z-[100] focus:bg-[var(--primary)] focus:text-white focus:px-4 focus:py-2 focus:rounded-md focus:m-2">Skip to content</a>
-  <div class="flex h-screen overflow-hidden bg-[var(--background)]">
+  <a href="#main-content" class="sr-only focus:not-sr-only focus:absolute focus:z-[100] focus:bg-[var(--primary)] focus:text-[var(--primary-foreground)] focus:px-4 focus:py-2 focus:rounded-md focus:m-2">Skip to content</a>
+  <div class="flex h-dvh flex-col overflow-hidden bg-[var(--background)] md:flex-row">
+    <header class="flex h-14 shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--card)] px-2 md:hidden">
+      <button type="button"
+        onclick={() => { mobileNavOpen = !mobileNavOpen; }}
+        aria-label="Open menu"
+        aria-expanded={mobileNavOpen}
+        class="flex h-11 w-11 items-center justify-center rounded-md text-[var(--foreground)] hover:bg-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+      >
+        <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" d="M4 6h16M4 12h16M4 18h16" /></svg>
+      </button>
+      <span class="text-sm font-bold tracking-tight">HiAi Observe</span>
+      {@render themeToggle()}
+    </header>
+    <Sheet bind:open={mobileNavOpen} side="left" title="HiAi Observe">
+      <div class="mb-3">{@render projectSelect()}</div>
+      <nav class="space-y-1" aria-label="Main">{@render navList(true)}</nav>
+    </Sheet>
+
     <!-- Sidebar -->
     <aside
-      class="flex flex-col border-r border-[var(--border)] bg-[var(--card)] transition-all duration-200"
+      class="hidden flex-col border-r border-[var(--border)] bg-[var(--card)] transition-all duration-200 md:flex"
       class:w-64={sidebarOpen.current}
       class:w-16={!sidebarOpen.current}
     >
@@ -200,111 +311,23 @@ $effect(() => {
       </button>
     </div>
 
-    <!-- Project selector -->
     {#if sidebarOpen.current}
-      <div class="relative border-b border-[var(--border)] px-3 py-2">
-        <button type="button"
-          onclick={() => { projectDropdownOpen = !projectDropdownOpen; }}
-          class="flex w-full items-center justify-between rounded-md px-3 py-2 text-sm text-[var(--muted-foreground)] transition-colors hover:bg-[var(--accent)] focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
-        >
-          <span class="truncate">{currentProjectName}</span>
-          <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
-          </svg>
-        </button>
-        {#if projectDropdownOpen}
-          <div class="absolute left-3 right-3 z-50 mt-1 rounded-md border border-[var(--border)] bg-[var(--card)] py-1 shadow-lg">
-            <button type="button"
-              onclick={() => selectProject("")}
-              class="flex w-full items-center px-3 py-2 text-sm text-[var(--muted-foreground)] hover:bg-[var(--accent)] {currentProject.current === '' ? 'text-[var(--primary)]' : ''}"
-            >
-              All Projects
-            </button>
-            {#each projects as project (project.id)}
-              <button type="button"
-                onclick={() => selectProject(project.id)}
-                class="flex w-full items-center px-3 py-2 text-sm text-[var(--muted-foreground)] hover:bg-[var(--accent)] {currentProject.current === project.id ? 'text-[var(--primary)]' : ''}"
-              >
-                {project.name}
-              </button>
-            {/each}
-            <div class="border-t border-[var(--border)]">
-              <a
-                href="{resolve('/settings')}#projects"
-                onclick={() => { projectDropdownOpen = false; }}
-                class="flex w-full items-center px-3 py-2 text-sm text-[var(--muted-foreground)] hover:bg-[var(--accent)]"
-              >
-                Manage projects
-              </a>
-            </div>
-          </div>
-        {/if}
-      </div>
+      <div class="border-b border-[var(--border)] px-3 py-2">{@render projectSelect()}</div>
     {/if}
 
-    <!-- Nav -->
-    <nav class="flex-1 space-y-1 p-2">
-      {#each navItems as item (item.href)}
-        {@const active = item.href === resolve("/") ? (page.url.pathname === item.href || page.url.pathname === `${item.href}/`) : page.url.pathname.startsWith(item.href)}
-        {@const hasChildren = 'children' in item && item.children}
-        <div>
-          <a
-            href={item.href}
-            class="flex items-center gap-3 rounded-md px-3 py-3 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-[var(--primary)] {active ? 'bg-[color-mix(in_oklch,var(--primary)_12%,transparent)] text-[var(--primary)]' : 'text-[var(--muted-foreground)] hover:bg-[var(--accent)] hover:text-[var(--foreground)]'} {!sidebarOpen.current ? 'justify-center' : ''}"
-            title="{item.label} (g+{'key' in item ? item.key : ''})"
-          >
-            <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
-              <path stroke-linecap="round" stroke-linejoin="round" d={item.icon} />
-            </svg>
-            {#if sidebarOpen.current}
-              <span>{item.label}</span>
-            {/if}
-          </a>
-          {#if sidebarOpen.current && hasChildren && active}
-            <div class="ml-8 mt-0.5 space-y-0.5">
-              {#each item.children as child (child.href)}
-                {@const childActive = page.url.pathname === child.href}
-                <a
-                  href={child.href}
-                  class="flex items-center rounded-md px-3 py-2 text-xs font-medium transition-colors {childActive ? 'bg-[color-mix(in_oklch,var(--primary)_12%,transparent)] text-[var(--primary)]' : 'text-[var(--muted-foreground)] hover:text-[var(--muted-foreground)] hover:bg-[var(--accent)]'}"
-                >{child.label}</a>
-              {/each}
-            </div>
-          {/if}
-        </div>
-      {/each}
-    </nav>
+    <nav class="flex-1 space-y-1 overflow-y-auto p-2" aria-label="Main">{@render navList(sidebarOpen.current)}</nav>
 
-    <!-- Dark mode toggle -->
-    <div class="border-t border-[var(--border)] p-3">
-      <button type="button"
-        onclick={toggleDarkMode}
-        class="flex w-full items-center gap-2 rounded-md px-3 py-3 text-sm font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--accent)] hover:text-[var(--foreground)] focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
-        class:justify-center={!sidebarOpen.current}
-        aria-label="Toggle dark mode"
-      >
-        {#if darkMode.current}
-          <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
-          </svg>
-        {:else}
-          <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
-          </svg>
-        {/if}
-        {#if sidebarOpen.current}
-          <span>{darkMode.current ? "Light mode" : "Dark mode"}</span>
-        {/if}
-      </button>
+    <div class="flex border-t border-[var(--border)] p-3" class:justify-center={!sidebarOpen.current}>
+      {@render themeToggle()}
     </div>
   </aside>
 
   <!-- Main content -->
-  <main id="main-content" class="flex-1 overflow-y-auto p-6">
+  <main id="main-content" class="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 md:p-6">
     <svelte:boundary>
       {@render children()}
       {#snippet failed(error, reset)}
-        <div class="mx-auto mt-16 max-w-lg rounded-lg border border-[var(--destructive)]/40 bg-[color-mix(in_oklch,var(--destructive)_18%,transparent)] p-6 text-center">
+        <div class="mx-auto mt-16 max-w-lg rounded-lg border border-[var(--destructive)]/40 bg-[color-mix(in_oklch,var(--destructive)_12%,transparent)] p-6 text-center">
           <h2 class="text-lg font-semibold text-[var(--destructive)]">Something went wrong on this page</h2>
           <p class="mt-2 text-sm text-[var(--muted-foreground)]">{error instanceof Error ? error.message : String(error)}</p>
           <button type="button" onclick={reset} class="mt-4 rounded-lg border border-[var(--border)] bg-[var(--card)] px-4 py-2 text-sm font-medium hover:bg-[var(--accent)] transition-colors">Reload section</button>
@@ -315,9 +338,4 @@ $effect(() => {
 </div>
 {/if}
 
-<!-- Toast notifications -->
-<div class="fixed bottom-4 right-4 z-50 flex flex-col gap-2" aria-live="polite">
-  {#each getToasts() as toast (toast.id)}
-    <Toast message={toast.message} type={toast.type} ondismiss={() => dismissToast(toast.id)} />
-  {/each}
-</div>
+<Sonner position="bottom-right" />

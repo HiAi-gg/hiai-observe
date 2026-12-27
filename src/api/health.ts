@@ -1,6 +1,6 @@
-import { readFileSync } from "node:fs";
 import { sql } from "drizzle-orm";
 import { Elysia } from "elysia";
+import packageJson from "../../package.json";
 import { logger } from "../lib/logger.js";
 import { db } from "../store/db.js";
 import { redis } from "../store/redis.js";
@@ -8,16 +8,8 @@ import { getWorkerHealth } from "../workers/health.js";
 
 const startTime = Date.now();
 
-let version = "0.1.0";
-try {
-  const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf-8"));
-  version = pkg.version ?? "0.1.0";
-} catch (err) {
-  // Falling back to the default version is acceptable at runtime, but we
-  // still want to know in dev/logs if package.json was unreadable (e.g. we
-  // were launched from an unusual CWD or with a stripped image).
-  logger.debug("Could not read package.json for version, using default", { error: String(err) });
-}
+// Bundled at build time, so the image always reports its own version.
+const version = packageJson.version;
 
 let lastError: { message: string; timestamp: number } | null = null;
 

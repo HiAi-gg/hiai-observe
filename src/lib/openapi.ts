@@ -144,7 +144,16 @@ function buildSchemas(): Record<string, unknown> {
       properties: {
         type: {
           type: "string",
-          enum: ["error_rate", "uptime_down", "resource_threshold", "trace_error", "token_usage"],
+          enum: [
+            "error_rate",
+            "uptime_down",
+            "resource_threshold",
+            "trace_error",
+            "token_usage",
+            "ai_cost",
+            "recovery",
+            "cert_expiry",
+          ],
         },
         threshold: { type: "number" },
         duration: { type: "number" },
@@ -563,6 +572,32 @@ function buildPaths(): Record<string, unknown> {
         summary: "Rotate project API key",
         parameters: [pathUuid],
         responses: { 200: { description: "New API key generated" } },
+      },
+    },
+    "/api/projects/{id}/ingest-key": {
+      post: {
+        tags: ["Projects"],
+        summary: "Create or replace the ingest key",
+        description:
+          "An ingest key can only send Sentry events and OTLP data, so it is safe in a browser. The previous one stops working.",
+        parameters: [pathUuid],
+        responses: {
+          200: {
+            description: "The new key",
+            content: {
+              "application/json": {
+                schema: { type: "object", properties: { ingestKey: { type: "string" } } },
+              },
+            },
+          },
+          404: { description: "Not found" },
+        },
+      },
+      delete: {
+        tags: ["Projects"],
+        summary: "Delete the ingest key",
+        parameters: [pathUuid],
+        responses: { 200: { description: "Deleted" }, 404: { description: "Not found" } },
       },
     },
 
@@ -2108,8 +2143,7 @@ function buildPaths(): Record<string, unknown> {
 
     // ── [3.8] Source Maps ──────────────────────────────────────────────────
     // Upload + retrieve source maps for stack trace deobfuscation.
-    // Files are stored under ./sourcemaps/<projectId>/<release>.map.
-    // See src/api/sourcemaps.ts.
+    // See src/api/sourcemaps.ts and src/lib/sourcemaps.ts.
     "/api/sourcemaps/{projectId}": {
       post: {
         tags: ["Source Maps"],
@@ -2124,6 +2158,11 @@ function buildPaths(): Record<string, unknown> {
                 properties: {
                   file: { type: "string", format: "binary" },
                   release: { type: "string" },
+                  name: {
+                    type: "string",
+                    description:
+                      "Path of the bundled file, such as `assets/app.js`. Default: the name of the uploaded file.",
+                  },
                 },
               },
             },
@@ -2140,13 +2179,15 @@ function buildPaths(): Record<string, unknown> {
                     uploaded: { type: "boolean" },
                     projectId: { type: "string", format: "uuid" },
                     release: { type: "string" },
+                    name: { type: "string" },
                     size: { type: "integer" },
                   },
                 },
               },
             },
           },
-          400: { description: "Missing file or release field" },
+          400: { description: "Missing field, or the file is not a source map" },
+          413: { description: "File is larger than 10 MB" },
           500: { description: "Upload failed" },
         },
       },
@@ -2163,6 +2204,16 @@ function buildPaths(): Record<string, unknown> {
                   type: "object",
                   properties: {
                     releases: { type: "array", items: { type: "string" } },
+                    files: {
+                      type: "array",
+                      items: {
+                        type: "object",
+                        properties: {
+                          release: { type: "string" },
+                          name: { type: "string", nullable: true },
+                        },
+                      },
+                    },
                   },
                 },
               },
@@ -2178,6 +2229,7 @@ function buildPaths(): Record<string, unknown> {
         parameters: [
           param("projectId", "path", { type: "string", format: "uuid" }, true),
           param("release", "path", { type: "string" }, true),
+          param("name", "query", { type: "string" }),
         ],
         responses: {
           200: {
@@ -2189,7 +2241,7 @@ function buildPaths(): Record<string, unknown> {
       },
       delete: {
         tags: ["Source Maps"],
-        summary: "Delete a source map",
+        summary: "Delete the source maps of a release",
         parameters: [
           param("projectId", "path", { type: "string", format: "uuid" }, true),
           param("release", "path", { type: "string" }, true),

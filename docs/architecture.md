@@ -77,7 +77,7 @@ Data enters HiAi Observe through three paths:
 After ingestion, data goes through processing:
 
 - **Event Parser** (`sentry-parser.ts`) — extracts exception type, message, stack trace, breadcrumbs, user context, tags
-- **Grouper** (`grouper.ts`) — fingerprints events by exception type + first in-app frame; creates or updates issues
+- **Grouper** (`grouper.ts`) — fingerprints events by exception type + innermost in-app frame; creates, updates or reopens issues
 - **Trace Parser** (`trace-parser.ts`) — identifies Mastra spans, builds span trees, extracts token usage
 - **Token Aggregator** (`token-aggregator.ts`) — calculates costs per model from public list prices, overridable with `MODEL_PRICING`
 - **Latency Analyzer** (`latency-analyzer.ts`) — computes p50/p95/p99 per workflow step
@@ -142,9 +142,9 @@ The Elysia API layer. `GET /api/openapi.json` lists every route:
 | `maintenanceRoutes` | `/api/maintenance` | Maintenance windows CRUD |
 | `incidentsRoutes` | `/api/incidents` | Incident lifecycle CRUD |
 | `dashboardRoutes` | `/api/dashboard` | Unified dashboard aggregates |
-| `projectsRoutes` | `/api/projects` | Project CRUD + key rotation |
+| `projectsRoutes` | `/api/projects` | Project CRUD, project and ingest keys |
 | `notificationsRoutes` | `/api/notifications/:channel` | Notification channel config |
-| `sourcemapsRoutes` | `/api/sourcemaps` | Source map upload |
+| `sourcemapsRoutes` | `/api/sourcemaps` | Source map upload; `lib/sourcemaps.ts` applies them to events |
 | `releasesRoutes` | `/api/releases` | Release tracking |
 | `teamRoutes` | `/api/team` | Team member management |
 | `searchRoutes` | `/api/search` | Cross-resource search |

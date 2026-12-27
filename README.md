@@ -6,15 +6,13 @@
 [![npm](https://img.shields.io/npm/v/@hiai-gg/hiai-observe?logo=npm)](https://www.npmjs.com/package/@hiai-gg/hiai-observe)
 [![Docker](https://img.shields.io/docker/v/vgalibov/hiai-observe?logo=docker&logoColor=white&label=docker&sort=semver)](https://hub.docker.com/r/vgalibov/hiai-observe)
 
-**HiAi Observe is a self-hosted monitoring server for small teams and AI agents.** One container collects errors, traces, LLM cost, logs, uptime and server metrics. It accepts data from Sentry SDKs and OpenTelemetry, and coding agents can query it over MCP.
+**Ask your coding agent what broke, why, and what it cost.**
 
-![Dashboard](docs/images/dashboard.png)
+HiAi Observe is self-hosted monitoring for small teams that build with AI. It keeps errors, LLM traces and cost, logs, uptime and server metrics in one place, and Claude Code, Codex or any MCP client can query all of it. Data comes in from Sentry SDKs and OpenTelemetry.
 
-It answers three questions:
+![Claude Code finds the cause and the cost of an incident through Observe](docs/images/agent-session.svg)
 
-1. Is everything working?
-2. What broke, and why?
-3. What are my agents doing, and what does it cost?
+<sub>A real Claude Code session with the demo data below, shortened. The agent did not have the source code of the shop.</sub>
 
 ## Quick start
 
@@ -30,9 +28,19 @@ curl -fsS http://localhost:8001/api/health
 
 Open <http://localhost:8001>, go to **Settings** and paste the key from `.env`. The same key sends data and reads it.
 
-Compose starts the app, PostgreSQL 18, Redis 8 and a read-only Docker socket proxy. The app listens on `127.0.0.1` only. For a public server with TLS, follow [docs/production.md](docs/production.md).
+### Try it with sample data
 
-Create a key for each of your projects:
+```bash
+docker compose exec app bun dist/demo.js
+```
+
+This adds a "Demo shop" project with a day of traffic and one incident to investigate, and prints the command that connects your agent. Your other projects are not touched. Remove it with `docker compose exec app bun dist/demo.js --remove`.
+
+### What runs
+
+Compose starts four containers: the app, PostgreSQL 18, Redis 8 and a read-only Docker socket proxy. The app listens on `127.0.0.1` only. For a public server with TLS, follow [docs/production.md](docs/production.md).
+
+Create a project with its own keys for each of your apps:
 
 ```bash
 docker compose exec app bun dist/gen-key.js "My App"
@@ -91,6 +99,12 @@ export const mastra = new Mastra({
 });
 ```
 
+**Browser:** every project also has an ingest key (`hoi_…`) that can send data but not read it, so it is safe in a public bundle. Copy the ready DSN from **Settings**. Upload source maps, and stack traces show your original code:
+
+```bash
+npx @hiai-gg/hiai-observe sourcemaps upload dist --release shop@1.0.0
+```
+
 More examples (Python, Go, browser, logs and metrics) are in [docs/integration.md](docs/integration.md).
 
 ## Ask from your coding agent
@@ -144,12 +158,14 @@ npx @hiai-gg/hiai-observe ai-cost --group-by model --json
 
 | Module | What it does | Similar to |
 |---|---|---|
-| Errors | Groups events into issues, shows stack traces, comments, releases | Sentry, Bugsink |
+| Errors | Groups events into issues, applies source maps, links each error to its trace, reopens an issue that comes back | Sentry, Bugsink |
 | AI traces | Workflows, agents, tools, tokens, cost and latency per model | Langfuse (tracing part) |
 | Uptime | HTTP, TCP, DNS, ping, gRPC and certificate checks, public status pages, badges | Uptime Kuma |
 | Logs | Live container logs, search, link from a log line to its trace | Dozzle |
 | Infrastructure | CPU, memory, disk, GPU and containers, on one or many hosts | Beszel |
-| Alerts | Rules, incidents, maintenance windows; Telegram, Slack, Discord, Teams, email, PagerDuty, ntfy, Gotify, Pushover, webhook | |
+| Alerts | Rules for errors, AI cost in dollars, uptime and hosts; incidents, maintenance windows; Telegram, Slack, Discord, Teams, email, PagerDuty, ntfy, Gotify, Pushover, webhook | |
+
+![Dashboard](docs/images/dashboard.png)
 
 | AI cost by model | Trace |
 |---|---|
@@ -157,13 +173,28 @@ npx @hiai-gg/hiai-observe ai-cost --group-by model --json
 | **Issue** | **Infrastructure** |
 | ![Issue](docs/images/issue.png) | ![Infrastructure](docs/images/infrastructure.png) |
 
+## Is it right for you?
+
+**Choose Observe** if you run a few apps or agents on your own servers, want one small tool instead of several, and want your coding agent to investigate with you.
+
+**Choose something else** if you need more depth in one area:
+
+| Tool | Better for | To self-host |
+|---|---|---|
+| [Sentry](https://develop.sentry.dev/self-hosted/) | Error tracking for large teams: session replay, profiling, mobile symbols, user roles | At least 4 CPU cores and 16 GB of RAM plus 16 GB of swap |
+| [Langfuse](https://langfuse.com/self-hosting) | LLM work: evaluations, prompt management, datasets | Two app containers, PostgreSQL, ClickHouse, Redis and S3 storage |
+| [SigNoz](https://github.com/SigNoz/signoz) | OpenTelemetry at high volume: service metrics, Kubernetes, custom dashboards. It also has an MCP server | Built on a columnar database, ClickHouse |
+
+Observe has no evaluations, session replay, user roles or custom dashboards.
+
+<sub>Checked in December 2026. Open an issue if something here is out of date.</sub>
+
 ## Keys and sign-in
 
-- **Project key** (`ho_…`): sends and reads the data of one project.
+- **Project key** (`ho_…`): sends and reads the data of one project. Keep it on servers.
+- **Ingest key** (`hoi_…`): only sends data to one project. Safe in a browser or a mobile app.
 - **`ADMIN_API_KEY`**: manages projects and reads the whole instance, including logs of the host's containers. Keep it on servers.
 - **Staff sign-in**: set `BETTER_AUTH_SECRET` to get email and password accounts. The first visitor creates the first account, then sign-up closes. Every account can manage the whole instance, so do not turn on `BETTER_AUTH_ALLOW_SIGNUP` on a public server.
-
-A project key can read as well as write. Do not ship it in a browser bundle; send browser events through your own backend, as shown in the [guide](docs/integration.md#browser).
 
 ## Limits
 
@@ -171,7 +202,7 @@ A project key can read as well as write. Do not ship it in a browser bundle; sen
 - There are no user roles yet: an account sees and manages everything.
 - AI cost is an estimate from public list prices. Set `MODEL_PRICING` to use your own.
 - Container metrics and logs need access to the Docker socket, directly or through the bundled proxy.
-- Uploaded source maps are stored but not yet applied to stack traces.
+- Source maps apply to errors that arrive after the upload. Older events keep the minified trace.
 - Sentry session replay, profiling and cron check-ins are not stored.
 
 ## Questions
@@ -180,7 +211,7 @@ A project key can read as well as write. Do not ship it in a browser bundle; sen
 
 **Can I use my own PostgreSQL and Redis?** Yes: set `OBSERVE_DATABASE_URL` and `OBSERVE_REDIS_URL` for Compose, or `DATABASE_URL` and `REDIS_URL` without Docker.
 
-**How much memory does it need?** Compose limits the app to 512 MB. PostgreSQL and Redis come on top. For a small VPS, use the log settings in [docs/configuration.md](docs/configuration.md#small-vps-512mb-ram).
+**How much memory does it need?** About 165 MB when idle: 51 MB for the app, 95 MB for PostgreSQL and 18 MB for Redis. In a one-minute test with 50 errors, 330 spans and 500 log lines per second, the three stayed under 270 MB, and the app peaked at 88 MB of its 512 MB limit. Your numbers grow with the amount of stored data. For a small VPS, use the log settings in [docs/configuration.md](docs/configuration.md#small-vps-512mb-ram).
 
 **How do I update?** Back up the database, then `git pull && docker compose pull && docker compose up -d`. Migrations run at startup.
 

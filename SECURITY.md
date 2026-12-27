@@ -30,7 +30,7 @@ HiAi Observe is pre-1.0 (currently `0.3.x`). Security fixes are backported only 
 
 ## Scope
 
-HiAi Observe is designed as a **self-hosted, single-container** observability platform. The security model is shaped by that deployment posture.
+HiAi Observe is designed as a **self-hosted** observability platform that runs as one app process. The security model is shaped by that deployment posture.
 
 ### In scope
 

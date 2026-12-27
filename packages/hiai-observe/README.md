@@ -1,8 +1,8 @@
 # @hiai-gg/hiai-observe
 
 Client SDK, CLI, MCP server, and Mastra exporter for
-[HiAi Observe](https://github.com/HiAi-gg/hiai-observe) — the unified, self-hosted
-observability platform for AI agents and TypeScript backends.
+[HiAi Observe](https://github.com/HiAi-gg/hiai-observe) — self-hosted monitoring
+that your coding agent can query: errors, LLM traces and cost, logs, uptime and servers.
 
 Works on **Node 18 or newer** and Bun.
 
@@ -26,6 +26,7 @@ hiai-observe issues --status unresolved
 hiai-observe trace <traceId>
 hiai-observe ai-cost --group-by model
 hiai-observe logs --search ECONNREFUSED --level error
+hiai-observe sourcemaps upload dist --release shop@1.0.0
 ```
 
 Add `--json` for machine-readable output and `--help` for all commands.

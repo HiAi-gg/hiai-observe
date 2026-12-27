@@ -63,6 +63,8 @@ export interface Project {
   logoUrl?: string | null;
   customDomain?: string | null;
   autoResolveOnDeploy?: boolean;
+  /** Can only send data, so it is safe in a browser. */
+  ingestKey?: string | null;
   createdAt: string;
 }
 
@@ -98,6 +100,9 @@ export interface Event {
   fingerprint?: string | null;
   sdk?: string | null;
   environment?: string | null;
+  traceId?: string | null;
+  /** The trace was sampled and is still stored. */
+  traceStored?: boolean;
   createdAt: string;
 }
 
@@ -166,7 +171,15 @@ export interface MonitorUpdateInput {
 }
 
 export interface AlertCondition {
-  type: "error_rate" | "uptime_down" | "resource_threshold" | "trace_error" | "token_usage";
+  type:
+    | "error_rate"
+    | "uptime_down"
+    | "resource_threshold"
+    | "trace_error"
+    | "token_usage"
+    | "ai_cost"
+    | "recovery"
+    | "cert_expiry";
   threshold: number;
   duration?: number;
   operator: "gt" | "lt" | "eq" | "gte" | "lte";

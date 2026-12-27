@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-27
+
+Errors now lead somewhere: an issue comes back when the problem does, shows your original source, and links to the trace. You can send events straight from a browser, get an alert when AI cost passes a limit, and try everything with sample data.
+
+### Upgrade
+
+- `git pull && docker compose pull && docker compose up -d`. One migration runs at startup. It adds two columns and is safe to run with a rollback to 0.3.0.
+- **Issues group by the innermost frame of your code, not the outermost.** Errors that shared one request handler now get separate issues. An existing issue continues when a new event has the same title. Otherwise a new issue appears, and you may see alerts for it.
+- **Fingerprint rules now take effect.** Earlier versions stored them but did not use them. Check **Fingerprints** before you update.
+- Resolved issues open again when a new event arrives.
+- `bun run seed` and `bun run reset`, which deleted all data, are gone. Use `bun run demo`.
+
+### Added
+
+- Ingest keys (`hoi_…`) that can send data but not read it, safe in a browser. **Settings** shows a ready Sentry DSN for each project.
+- Source maps are applied to stack traces. `hiai-observe sourcemaps upload <folder> --release <release>` sends them.
+- Issues link to the trace, and traces list their errors, in the dashboard, API, CLI and MCP.
+- Alert rules for AI cost in dollars, over a chosen period and for one model if you like.
+- Demo project with one incident to investigate: `docker compose exec app bun dist/demo.js`.
+
+### Fixed
+
+- A resolved issue stayed resolved when the error came back.
+- Different errors that passed through the same handler were merged into one issue.
+- The alert form in **Settings** sent metric names that the server did not accept.
+- Alerts on token usage missed OpenTelemetry traces, and alerts on failed traces never fired.
+- Browsers could not send events from another domain.
+- Project fingerprint rules with patterns that take very long to match are rejected.
+
 ## [0.3.0] - 2026-12-27
 
 This release makes the integrations work with real SDKs, adds MCP over HTTP and plugins for Claude Code and Codex, and closes several gaps between projects. **Read the upgrade notes first if you use Docker Compose.**

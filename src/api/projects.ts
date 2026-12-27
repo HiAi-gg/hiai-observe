@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 import { adminKeyFromRequest } from "../lib/admin-auth.js";
-import { hashApiKey, maskApiKey } from "../lib/auth.js";
+import { forgetIngestKeys, generateIngestKey, hashApiKey, maskApiKey } from "../lib/auth.js";
 import { resolveStaffSession } from "../lib/better-auth.js";
 import {
   applyScope,
@@ -12,19 +12,46 @@ import {
 } from "../lib/project-scope.js";
 import { checkAdminAccess } from "../lib/rbac.js";
 import { db } from "../store/db.js";
-import {
-  alertHistory,
-  alerts,
-  events,
-  incidents,
-  issues,
-  maintenanceWindows,
-  notificationConfig,
-  projects,
-  traces,
-  uptimeChecks,
-  uptimeMonitors,
-} from "../store/schema.js";
+import { deleteProjectData } from "../store/projects.js";
+import { projects } from "../store/schema.js";
+
+/** Only an admin, a staff session or the project's own admin key may change its keys. */
+async function denyKeyChange(
+  projectId: string,
+  request: Request,
+  set: { status?: number | string },
+): Promise<{ error: string } | null> {
+  const hasApiKeyHeader = Boolean(
+    request.headers.get("authorization") || request.headers.get("x-api-key"),
+  );
+  if (adminKeyFromRequest(request).ok) return null;
+  if (!hasApiKeyHeader && (await resolveStaffSession(request))) return null;
+
+  const authProjectId = await authProjectIdFromRequest(request);
+  if (!authProjectId) {
+    set.status = 401;
+    return { error: "Unauthorized" };
+  }
+  if (projectId !== authProjectId) {
+    set.status = 403;
+    return { error: "Forbidden: cannot rotate another project's key" };
+  }
+  if (!(await checkAdminAccess(projectId))) {
+    set.status = 403;
+    return { error: "Forbidden" };
+  }
+  return null;
+}
+
+async function setIngestKey(id: string, ingestKey: string | null): Promise<boolean> {
+  const [updated] = await db
+    .update(projects)
+    .set({ ingestKey })
+    .where(eq(projects.id, id))
+    .returning({ id: projects.id });
+  forgetIngestKeys(id);
+  return Boolean(updated);
+}
 
 export const projectsRoutes = new Elysia({ prefix: "/api/projects" })
 
@@ -42,6 +69,7 @@ export const projectsRoutes = new Elysia({ prefix: "/api/projects" })
         name: projects.name,
         slug: projects.slug,
         keyPrefix: projects.keyPrefix,
+        ingestKey: projects.ingestKey,
         createdAt: projects.createdAt,
       })
       .from(projects)
@@ -83,6 +111,7 @@ export const projectsRoutes = new Elysia({ prefix: "/api/projects" })
           slug,
           apiKeyHash: hash,
           keyPrefix: prefix,
+          ingestKey: generateIngestKey(),
         })
         .returning();
 
@@ -100,28 +129,8 @@ export const projectsRoutes = new Elysia({ prefix: "/api/projects" })
   .post(
     "/:id/rotate-key",
     async ({ params, request, set }) => {
-      const hasApiKeyHeader = Boolean(
-        request.headers.get("authorization") || request.headers.get("x-api-key"),
-      );
-      const admin =
-        adminKeyFromRequest(request).ok ||
-        (!hasApiKeyHeader && Boolean(await resolveStaffSession(request)));
-      const authProjectId = admin ? undefined : await authProjectIdFromRequest(request);
-
-      if (!admin) {
-        if (!authProjectId) {
-          set.status = 401;
-          return { error: "Unauthorized" };
-        }
-        if (params.id !== authProjectId) {
-          set.status = 403;
-          return { error: "Forbidden: cannot rotate another project's key" };
-        }
-        if (!(await checkAdminAccess(params.id))) {
-          set.status = 403;
-          return { error: "Forbidden" };
-        }
-      }
+      const denied = await denyKeyChange(params.id, request, set);
+      if (denied) return denied;
 
       const newKey = `ho_${randomUUID().replace(/-/g, "")}`;
       const { hash, prefix } = await hashApiKey(newKey);
@@ -142,6 +151,36 @@ export const projectsRoutes = new Elysia({ prefix: "/api/projects" })
     {
       params: t.Object({ id: t.String({ format: "uuid" }) }),
     },
+  )
+
+  // Create the ingest key, or replace it: the old one stops working at once.
+  .post(
+    "/:id/ingest-key",
+    async ({ params, request, set }) => {
+      const denied = await denyKeyChange(params.id, request, set);
+      if (denied) return denied;
+      const ingestKey = generateIngestKey();
+      if (!(await setIngestKey(params.id, ingestKey))) {
+        set.status = 404;
+        return { error: "Project not found" };
+      }
+      return { ingestKey };
+    },
+    { params: t.Object({ id: t.String({ format: "uuid" }) }) },
+  )
+
+  .delete(
+    "/:id/ingest-key",
+    async ({ params, request, set }) => {
+      const denied = await denyKeyChange(params.id, request, set);
+      if (denied) return denied;
+      if (!(await setIngestKey(params.id, null))) {
+        set.status = 404;
+        return { error: "Project not found" };
+      }
+      return { deleted: true };
+    },
+    { params: t.Object({ id: t.String({ format: "uuid" }) }) },
   )
 
   .delete(
@@ -166,48 +205,7 @@ export const projectsRoutes = new Elysia({ prefix: "/api/projects" })
         return { error: "Project not found" };
       }
 
-      await db.transaction(async (tx) => {
-        // Collect IDs of project children for cascade
-        const projectAlerts = await tx
-          .select({ id: alerts.id })
-          .from(alerts)
-          .where(eq(alerts.projectId, params.id));
-        const projectMonitors = await tx
-          .select({ id: uptimeMonitors.id })
-          .from(uptimeMonitors)
-          .where(eq(uptimeMonitors.projectId, params.id));
-
-        // Delete grandchildren (children of project's children)
-        if (projectAlerts.length > 0) {
-          await tx.delete(alertHistory).where(
-            inArray(
-              alertHistory.alertId,
-              projectAlerts.map((a) => a.id),
-            ),
-          );
-        }
-        if (projectMonitors.length > 0) {
-          await tx.delete(uptimeChecks).where(
-            inArray(
-              uptimeChecks.monitorId,
-              projectMonitors.map((m) => m.id),
-            ),
-          );
-        }
-
-        // Delete direct project children
-        await tx.delete(alerts).where(eq(alerts.projectId, params.id));
-        await tx.delete(uptimeMonitors).where(eq(uptimeMonitors.projectId, params.id));
-        await tx.delete(events).where(eq(events.projectId, params.id));
-        await tx.delete(issues).where(eq(issues.projectId, params.id));
-        await tx.delete(traces).where(eq(traces.projectId, params.id));
-        await tx.delete(notificationConfig).where(eq(notificationConfig.projectId, params.id));
-        await tx.delete(maintenanceWindows).where(eq(maintenanceWindows.projectId, params.id));
-        await tx.delete(incidents).where(eq(incidents.projectId, params.id));
-
-        // Finally delete the project itself
-        await tx.delete(projects).where(eq(projects.id, params.id));
-      });
+      await deleteProjectData(params.id);
       return { deleted: true };
     },
     {

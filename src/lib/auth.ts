@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { db } from "../store/db.js";
 import { projects } from "../store/schema.js";
+import { INGEST_KEY_PREFIX, isIngestKey } from "./auth-key.js";
 import { logger } from "./logger.js";
 import { isReservedRouteKey } from "./scoped-route-credential.js";
 
@@ -65,7 +66,7 @@ function tenantCacheSet(tenantId: string, projectId: string | null): void {
  * Returns { projectId } on success, null if key is invalid.
  */
 export async function lookupProject(apiKey: string): Promise<{ projectId: string } | null> {
-  if (isReservedRouteKey(apiKey)) return null;
+  if (isReservedRouteKey(apiKey) || isIngestKey(apiKey)) return null;
   const cached = cacheGet(apiKey);
   if (cached) return { projectId: cached };
 
@@ -89,6 +90,35 @@ export async function lookupProject(apiKey: string): Promise<{ projectId: string
   }
 
   return null;
+}
+
+/**
+ * Project for a request that only sends data. Accepts project keys and ingest
+ * keys. Use it on ingest routes only: everywhere else an ingest key must fail.
+ */
+export async function lookupIngestProject(apiKey: string): Promise<{ projectId: string } | null> {
+  if (!isIngestKey(apiKey)) return lookupProject(apiKey);
+  const cached = cacheGet(apiKey);
+  if (cached) return { projectId: cached };
+  const [row] = await db
+    .select({ id: projects.id })
+    .from(projects)
+    .where(eq(projects.ingestKey, apiKey))
+    .limit(1);
+  if (!row) return null;
+  cacheSet(apiKey, row.id);
+  return { projectId: row.id };
+}
+
+export function generateIngestKey(): string {
+  return `${INGEST_KEY_PREFIX}${crypto.randomUUID().replace(/-/g, "")}`;
+}
+
+/** Forget cached ingest keys of a project after its key changed. */
+export function forgetIngestKeys(projectId: string): void {
+  for (const [key, entry] of cache) {
+    if (entry.projectId === projectId && isIngestKey(key)) cache.delete(key);
+  }
 }
 
 /**
@@ -139,6 +169,7 @@ export async function lookupProjectByTenantId(
  * Hash an API key and return { hash, prefix } for storage.
  */
 export async function hashApiKey(apiKey: string): Promise<{ hash: string; prefix: string }> {
+  if (isIngestKey(apiKey)) throw new Error("Ingest keys cannot be stored as project API keys");
   if (isReservedRouteKey(apiKey)) {
     const type = apiKey.startsWith("osi_") ? "intake" : "read";
     throw new Error(`Scoped ${type} keys cannot be stored as project API keys`);

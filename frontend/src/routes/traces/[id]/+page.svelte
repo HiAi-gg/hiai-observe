@@ -168,7 +168,21 @@ const tokensByModel = $derived.by(() => {
       </div>
     </div>
 
-    <div class="grid grid-cols-1 xl:grid-cols-[1fr_360px] gap-6">
+    {#if trace.issues.length > 0}
+      <div class="rounded-xl border border-[var(--destructive)]/40 bg-[var(--card)] p-4">
+        <h2 class="text-sm font-semibold text-[var(--foreground)]">Errors in this trace</h2>
+        <ul class="mt-2 space-y-1.5">
+          {#each trace.issues as issue (issue.id)}
+            <li class="flex items-center gap-3">
+              <a href="/issues/{issue.id}" class="min-w-0 truncate text-sm text-[var(--primary)] hover:underline">{issue.title}</a>
+              <StatusBadge status={issue.status} size="sm" />
+            </li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
+
+    <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-6">
       <!-- Waterfall timeline -->
       <div class="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)]">
         <div class="flex items-center gap-2 border-b border-[var(--border)] bg-[var(--accent)]/50 px-4 py-2.5">

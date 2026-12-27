@@ -1,7 +1,7 @@
 {
   "name": "hiai-observe",
-  "version": "0.3.0",
-  "description": "Check errors, traces, AI cost, uptime, logs and infrastructure in your HiAi Observe instance.",
+  "version": "0.3.1",
+  "description": "Ask what broke, why, and what it cost: errors, traces, AI cost, logs, uptime and servers from your self-hosted HiAi Observe.",
   "author": {
     "name": "HiAi",
     "url": "https://github.com/HiAi-gg"
@@ -9,7 +9,15 @@
   "homepage": "https://github.com/HiAi-gg/hiai-observe#readme",
   "repository": "https://github.com/HiAi-gg/hiai-observe",
   "license": "MIT",
-  "keywords": ["observability", "monitoring", "error-tracking", "opentelemetry", "mcp"],
+  "keywords": [
+    "observability",
+    "monitoring",
+    "error-tracking",
+    "llm-cost",
+    "opentelemetry",
+    "sentry",
+    "mcp"
+  ],
   "displayName": "HiAi Observe",
   "userConfig": {
     "url": {
@@ -35,7 +43,7 @@
   "mcpServers": {
     "hiai-observe": {
       "command": "npx",
-      "args": ["-y", "-p", "@hiai-gg/hiai-observe@0.3.0", "hiai-observe-mcp"],
+      "args": ["-y", "-p", "@hiai-gg/hiai-observe@0.3.1", "hiai-observe-mcp"],
       "env": {
         "HIAI_OBSERVE_URL": "${user_config.url}",
         "HIAI_OBSERVE_API_KEY": "${user_config.api_key}",

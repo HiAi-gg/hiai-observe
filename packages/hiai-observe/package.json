@@ -1,7 +1,7 @@
 {
   "name": "@hiai-gg/hiai-observe",
-  "version": "0.3.0",
-  "description": "HiAi Observe \u2014 client SDK, CLI, MCP server, and Mastra exporter for the HiAi Observe observability platform.",
+  "version": "0.3.1",
+  "description": "CLI, MCP server, TypeScript client and Mastra exporter for HiAi Observe: self-hosted errors, LLM traces and cost, logs and uptime that your coding agent can query.",
   "type": "module",
   "license": "MIT",
   "repository": {

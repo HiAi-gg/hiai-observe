@@ -78,6 +78,7 @@ const hashApiKeyMock = vi.fn(async (key: string) => ({
 }));
 vi.mock("../../src/lib/auth.js", () => ({
   hashApiKey: hashApiKeyMock,
+  generateIngestKey: () => "hoi_test",
   maskApiKey: (k: string) => (k.length <= 8 ? k : `${k.slice(0, 8)}...`),
 }));
 

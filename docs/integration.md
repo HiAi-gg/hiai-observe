@@ -9,6 +9,7 @@ The examples use a local instance at `http://localhost:8001` and the key `ho_you
 - [OpenTelemetry](#opentelemetry)
 - [Mastra](#mastra)
 - [Claude Code telemetry](#claude-code-telemetry)
+- [Alert on AI cost](#alert-on-ai-cost)
 - [Hosts and containers](#hosts-and-containers)
 - [MCP](#mcp)
 - [Command line](#command-line)
@@ -24,9 +25,9 @@ docker compose exec app bun dist/gen-key.js "My App"   # Docker
 bun run gen-key "My App"                               # from source
 ```
 
-The command prints the key once. The server stores only its hash. You can also create projects with `POST /api/projects` and the `ADMIN_API_KEY`, or in **Settings** when you are signed in with an account.
+The command prints the project key once, and a DSN with the ingest key. The server stores only its hash. You can also create projects with `POST /api/projects` and the `ADMIN_API_KEY`, or in **Settings** when you are signed in with an account.
 
-Send the key as `Authorization: Bearer ho_your_key` or `X-Api-Key: ho_your_key`. It reads and writes one project.
+Send the key as `Authorization: Bearer ho_your_key` or `X-Api-Key: ho_your_key`. It reads and writes one project. For code that runs on a user's device, use the [ingest key](#browser).
 
 Check that it works:
 
@@ -68,35 +69,41 @@ sentry_sdk.init(
 | Structured logs | Logs |
 | Replays, profiles, sessions, check-ins, attachments | Accepted and dropped |
 
-Events with the same exception type and the same first in-app frame form one issue. Use [fingerprint rules](api.md#fingerprint-rules-b9) to group them differently.
+### How errors become issues
+
+Events with the same exception type and the same innermost frame of your own code form one issue. To group them differently, send a `fingerprint` from the SDK or add [fingerprint rules](api.md#fingerprint-rules-b9).
+
+An issue that you resolved opens again when a new event arrives. An ignored issue stays ignored.
+
+If the event carries a trace ID, the issue links to the trace, and the trace lists its errors. Sentry SDKs add the ID when tracing is on.
 
 ### Browser
 
-The key in a DSN can also read the project's data, so do not put it in a browser bundle. Give the browser a placeholder DSN and send events through your backend:
+Every project has an ingest key (`hoi_…`). It can send data but not read it, so it is safe in a public bundle. **Settings** shows a ready DSN with it, and `gen-key` prints one.
 
 ```ts
-// browser
 import * as Sentry from "@sentry/browser";
 
-Sentry.init({ dsn: "https://browser@example.com/1", tunnel: "/monitoring" });
+Sentry.init({
+  dsn: "https://hoi_your_ingest_key@observe.example.com/1",
+  release: "shop@1.0.0",
+});
 ```
 
-```ts
-// backend: any framework with Request and Response
-export async function monitoring(request: Request) {
-  const { status } = await fetch("http://localhost:8001/api/1/envelope", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${process.env.HIAI_OBSERVE_API_KEY}`,
-      "Content-Type": "application/x-sentry-envelope",
-    },
-    body: await request.arrayBuffer(),
-  });
-  return new Response(null, { status });
-}
+The ingestion endpoints accept requests from any origin. Everything else follows `CORS_ORIGIN`. Anyone can copy a public key and send events with it: replace the key in **Settings** if that happens. Requests with ingest keys have their own rate limit, so they cannot use up the limit of your servers.
+
+Ad blockers may block requests to another domain. If that matters, forward `/monitoring` on your own domain to `/api/1/envelope` and set `tunnel: "/monitoring"` in the SDK.
+
+### Source maps
+
+Build with source maps and upload them **before** the release gets traffic. Observe applies them when an error arrives and does not change older events.
+
+```bash
+export HIAI_OBSERVE_URL=https://observe.example.com HIAI_OBSERVE_API_KEY=ho_your_key
+npx @hiai-gg/hiai-observe sourcemaps upload dist --release shop@1.0.0
 ```
 
-Limit the size and rate of this route, because anyone can call it.
+The release must be the same as `release` in the SDK. The command sends every `.js.map` file in the folder; you do not have to publish them with your site. Observe keeps the maps of the 50 newest releases, up to 10 MB per file.
 
 ## OpenTelemetry
 
@@ -233,6 +240,18 @@ export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer ho_your_key"
 
 You get model calls with tokens and duration, session cost and tool events. Claude Code includes the user's email and account identifiers, so treat this project as personal data. [Its documentation](https://code.claude.com/docs/en/monitoring-usage) lists what it sends.
 
+## Alert on AI cost
+
+In **Settings**, add an alert rule with the metric **AI cost**, for example "more than $5 within 24 hours". The cost is the same estimate that the **Models** page shows. With the API:
+
+```bash
+curl -X POST http://localhost:8001/api/alerts \
+  -H "Authorization: Bearer ho_your_key" -H "Content-Type: application/json" \
+  -d '{"name":"AI cost above $5 a day","condition":{"type":"ai_cost","operator":"gt","threshold":5,"duration":86400},"channels":[{"type":"email","target":"you@example.com"}]}'
+```
+
+Add `"model": "claude-opus-5-6"` to the condition to watch one model.
+
 ## Hosts and containers
 
 Observe reads the containers and resources of its own host through the Docker socket. For every other host, run the agent there. It needs [Bun](https://bun.sh) and Linux:
@@ -341,7 +360,7 @@ npx @hiai-gg/hiai-observe ai-cost --group-by model --json
 npx @hiai-gg/hiai-observe logs --search ECONNREFUSED --level error
 ```
 
-Commands: `dashboard`, `issues`, `issue <id>`, `ai-cost`, `traces`, `trace <traceId>`, `uptime`, `logs`, `infra`, `alerts`, `health`. Add `--json` for machine-readable output and `--help` for all options.
+Commands: `dashboard`, `issues`, `issue <id>`, `ai-cost`, `traces`, `trace <traceId>`, `uptime`, `logs`, `infra`, `alerts`, `health`, `sourcemaps upload <folder> --release <release>`. Add `--json` for machine-readable output and `--help` for all options.
 
 ## TypeScript client
 
@@ -362,6 +381,8 @@ For other languages, generate a client from the OpenAPI spec at `/api/openapi.js
 **401 Unauthorized.** The key is missing or unknown. Check it with the `curl` command in [Projects and keys](#projects-and-keys).
 
 **403 Forbidden.** The request names a project that the key does not belong to. Leave out `projectId`.
+
+**Minified stack traces.** Upload the source maps before the error happens, with exactly the release that the SDK sends. `GET /api/sourcemaps/<projectId>` lists what is stored.
 
 **No traces.** Use OTLP over HTTP, not gRPC (port 4317 will not answer). If your SDK takes a full URL, end it with `/v1/traces`. Set the exporter's log level to debug to see the response.
 

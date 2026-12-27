@@ -44,7 +44,10 @@ vi.mock("../../src/store/schema.js", () => ({
 // ── Mock auth ─────────────────────────────────────────────────────────
 vi.mock("../../src/lib/auth.js", () => ({
   resolveApiKey: vi.fn().mockReturnValue({ apiKey: "test-api-key" }),
-  lookupProject: vi.fn().mockResolvedValue({ projectId: "550e8400-e29b-41d4-a716-446655440000" }),
+  lookupProject: vi.fn().mockResolvedValue(null),
+  lookupIngestProject: vi
+    .fn()
+    .mockResolvedValue({ projectId: "550e8400-e29b-41d4-a716-446655440000" }),
 }));
 
 // ── Mock sentry parser ────────────────────────────────────────────────
@@ -96,7 +99,7 @@ describe("sentry ingest endpoint", () => {
     vi.clearAllMocks();
     // Restore default behavior
     vi.mocked(authModule.resolveApiKey).mockReturnValue({ apiKey: "test-api-key" });
-    vi.mocked(authModule.lookupProject).mockResolvedValue({ projectId: UUID });
+    vi.mocked(authModule.lookupIngestProject).mockResolvedValue({ projectId: UUID });
     vi.mocked(grouperModule.groupEvent).mockResolvedValue({
       issueId: "existing-issue-id",
       isNew: false,
@@ -153,7 +156,7 @@ describe("sentry ingest endpoint", () => {
 
   it("invalid auth returns 401", async () => {
     vi.mocked(authModule.resolveApiKey).mockReturnValue({ apiKey: "wrong-key" });
-    vi.mocked(authModule.lookupProject).mockResolvedValue(null);
+    vi.mocked(authModule.lookupIngestProject).mockResolvedValue(null);
 
     const res = await sentryIngestPlugin.handle(
       new Request(`http://localhost/api/${UUID}/store`, {
@@ -173,7 +176,7 @@ describe("sentry ingest endpoint", () => {
 
   it("URL param mismatch uses API key project (not URL param)", async () => {
     const apiKeyProjectId = "api-key-project-id";
-    vi.mocked(authModule.lookupProject).mockResolvedValue({ projectId: apiKeyProjectId });
+    vi.mocked(authModule.lookupIngestProject).mockResolvedValue({ projectId: apiKeyProjectId });
 
     const res = await sentryIngestPlugin.handle(
       new Request(`http://localhost/api/${UUID}/store`, {

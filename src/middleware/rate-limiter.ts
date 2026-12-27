@@ -1,4 +1,10 @@
 import { Elysia } from "elysia";
+import {
+  ingestAuthorization,
+  isIngestKey,
+  isSentryIngestPath,
+  resolveApiKey,
+} from "../lib/auth-key.js";
 import { config } from "../lib/config.js";
 import { logger } from "../lib/logger.js";
 import { isRedisAclDenied } from "../monitoring/dependency-signals.js";
@@ -24,10 +30,6 @@ const KEY_LIMITS: Record<string, RateLimitConfig> = {
   "/api/:projectId/store": { windowMs: 60_000, maxRequests: 10000 },
   "/api/:projectId/envelope": { windowMs: 60_000, maxRequests: 10000 },
 };
-
-function isSentryIngestPath(path: string): boolean {
-  return /^\/api\/[^/]+\/(store|envelope)\/?$/.test(path);
-}
 
 function longestPrefixMatch(path: string, table: Record<string, RateLimitConfig>): RateLimitConfig {
   if (isSentryIngestPath(path)) {
@@ -55,8 +57,10 @@ function getKeyLimitForPath(path: string): RateLimitConfig {
   return longestPrefixMatch(path, KEY_LIMITS);
 }
 
-/** Collapse UUIDs so Redis keys cannot grow without bound. */
+/** Collapse IDs so Redis keys cannot grow without bound. */
 function pathBucket(path: string): string {
+  // Sentry DSNs may carry any number, which must not open a new bucket each time.
+  if (isSentryIngestPath(path)) return path.replace(/^\/api\/[^/]+/, "/api/:id");
   return path.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, ":id");
 }
 
@@ -258,7 +262,12 @@ export const rateLimiterPlugin = new Elysia()
       return undefined;
     }
 
-    const bucket = pathBucket(path);
+    // Ingest keys are public. A flood that uses one must not use up the limit of
+    // the project's own servers.
+    const sender = resolveApiKey(
+      ingestAuthorization(request) ?? request.headers.get("x-api-key") ?? undefined,
+    );
+    const bucket = `${pathBucket(path)}${sender && isIngestKey(sender.apiKey) ? ":public" : ""}`;
     const config = getLimitForPath(path);
     const clientIp = getClientIp(request);
 
@@ -353,11 +362,11 @@ export const rateLimiterPlugin = new Elysia()
             ? Math.ceil(keyLimit.windowMs / 1000)
             : Math.ceil(config.windowMs / 1000);
         headers["Retry-After"] = String(retryAfter);
-        set.headers = headers;
+        Object.assign(set.headers, headers);
         return { error: "Too many requests", retryAfter };
       }
 
-      set.headers = headers;
+      Object.assign(set.headers, headers);
     } catch (err) {
       // Fail-open: when Redis is unavailable, allow the request through.
       // A Redis hiccup must not become a self-DOS that blocks all traffic

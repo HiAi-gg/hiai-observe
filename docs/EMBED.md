@@ -1,13 +1,13 @@
 # HiAi Observe — Embed & Integration Contract
 
-Public contract for embedding **HiAi Observe** (`v0.3.0`) as a module inside external dashboards, admin panels, and platform hosts.
+Public contract for embedding **HiAi Observe** (`v0.3.1`) as a module inside external dashboards, admin panels, and platform hosts.
 
 ## Plugin Manifest
 
 The machine-readable manifest lives at the repository root: [`plugin.json`](../plugin.json).
 
 It declares:
-- `id`, `name`, `version` (`0.3.0`), `description`, `icon` — module identity.
+- `id`, `name`, `version` (`0.3.1`), `description`, `icon` — module identity.
 - `navGroups` — suggested sidebar items for host panels.
 - `proxy` — `{ prefix: "/api/observe", target: "http://localhost:8001", auth: "api-key", rateLimit }`.
 - `entrypoints` — API base URL, health (`/api/health`), OpenAPI (`/api/openapi.json`), and ingest routes (`/v1/traces`, `/v1/metrics`, `/v1/logs`, `/api/:projectId/store`, `/api/agent/ingest`).

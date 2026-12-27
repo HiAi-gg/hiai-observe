@@ -25,7 +25,7 @@ bun run scripts/migrate.ts
 bun run dev
 ```
 
-The API runs at `http://localhost:8001`. `bun run seed` fills a development database with demo data; it deletes what is there.
+The API runs at `http://localhost:8001`. `bun run demo` adds a project with sample data; `bun run demo --remove` deletes it.
 
 ### Frontend Development
 
@@ -47,8 +47,7 @@ The frontend dev server will proxy API requests to `localhost:8001`.
 | `bun run build:all` | Build both backend and frontend |
 | `bun run test` | Run all tests (vitest) |
 | `bun run typecheck` | TypeScript type checking |
-| `bun run seed` | Seed demo data |
-| `bun run reset` | Reset all data |
+| `bun run demo` | Add the demo project (`--remove` deletes it) |
 
 ## Project Structure
 

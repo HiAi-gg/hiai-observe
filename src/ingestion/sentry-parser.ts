@@ -107,7 +107,15 @@ export interface ParsedEvent {
   sdk: { name: string; version: string } | null;
   release: string | null;
   environment: string | null;
+  /** Trace the error happened in, as 32 lowercase hex digits. */
+  traceId?: string | null;
   rawPayload: SentryEvent;
+}
+
+function parseTraceId(event: SentryEvent): string | null {
+  const trace = event.contexts?.trace as { trace_id?: unknown } | undefined;
+  const id = trace?.trace_id;
+  return typeof id === "string" && /^[0-9a-f]{32}$/i.test(id) ? id.toLowerCase() : null;
 }
 
 function mapFrames(frames: Array<Record<string, unknown>>): StackFrame[] {
@@ -210,6 +218,7 @@ export function parseSentryEvent(raw: SentryEvent): ParsedEvent {
     sdk: raw.sdk?.name ? { name: raw.sdk.name, version: raw.sdk.version ?? "unknown" } : null,
     release: raw.release ?? null,
     environment: raw.environment ?? null,
+    traceId: parseTraceId(raw),
     rawPayload: raw,
   };
 }

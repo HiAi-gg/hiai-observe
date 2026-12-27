@@ -6,6 +6,7 @@ import { applyScope, assertResourceProject, isScope } from "../lib/project-scope
 import { checkDeleteAccess, denyIfCannotDelete } from "../lib/rbac.js";
 import { db } from "../store/db.js";
 import { events, issues, teamMembers } from "../store/schema.js";
+import { markStoredTraces } from "../store/traces.js";
 
 export const issuesPlugin = new Elysia({ prefix: "/api" })
   .get(
@@ -109,7 +110,7 @@ export const issuesPlugin = new Elysia({ prefix: "/api" })
         .orderBy(desc(events.createdAt))
         .limit(5);
 
-      return { ...issue[0], events: latestEvents };
+      return { ...issue[0], events: await markStoredTraces(latestEvents) };
     },
     { params: t.Object({ id: t.String({ format: "uuid" }) }) },
   )

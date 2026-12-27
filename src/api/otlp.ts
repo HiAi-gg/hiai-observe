@@ -7,7 +7,7 @@ import {
   decodeTraceRequestProto,
   isProtobufContentType,
 } from "../ingestion/otlp-proto.js";
-import { lookupProject, resolveApiKey } from "../lib/auth.js";
+import { lookupIngestProject, resolveApiKey } from "../lib/auth.js";
 import { logger } from "../lib/logger.js";
 import { bodyErrorResponse, readBody } from "../lib/request-body.js";
 import { recordDependencyClientSpans } from "../monitoring/dependency-signals.js";
@@ -269,7 +269,7 @@ async function authorizeRequest(
   if (!authKey) {
     return { ok: false, status: 401, error: "Missing API key" };
   }
-  const project = await lookupProject(authKey.apiKey);
+  const project = await lookupIngestProject(authKey.apiKey);
   if (!project) {
     return { ok: false, status: 403, error: "Invalid API key" };
   }

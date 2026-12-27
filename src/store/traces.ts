@@ -2,9 +2,9 @@
  * Traces data access layer.
  */
 
-import { and, asc, count, desc, eq, gte, lte, type SQL, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, lte, type SQL, sql } from "drizzle-orm";
 import { db } from "./db.js";
-import { traces } from "./schema.js";
+import { events, issues, traces } from "./schema.js";
 
 // ── Types ───────────────────────────────────────────────────────────────
 
@@ -175,7 +175,39 @@ export async function getTraceDetail(traceId: string, projectId?: string) {
   const rootScope = rows[0]?.projectId;
   if (!rootScope || rows.some((row) => row.projectId !== rootScope)) return null;
 
-  return { traceId, spans: rows };
+  // Errors reported from inside this trace.
+  const relatedIssues = await db
+    .selectDistinct({
+      id: issues.id,
+      title: issues.title,
+      type: issues.type,
+      status: issues.status,
+    })
+    .from(events)
+    .innerJoin(issues, eq(events.issueId, issues.id))
+    .where(and(eq(events.projectId, rootScope), eq(events.traceId, traceId.toLowerCase())))
+    .limit(20);
+
+  return { traceId, spans: rows, issues: relatedIssues };
+}
+
+/** Say for each event whether its trace was sampled and is still stored. */
+export async function markStoredTraces<T extends { projectId: string; traceId: string | null }>(
+  rows: T[],
+): Promise<Array<T & { traceStored: boolean }>> {
+  const ids = [...new Set(rows.flatMap((row) => (row.traceId ? [row.traceId] : [])))];
+  const found =
+    ids.length === 0
+      ? []
+      : await db
+          .selectDistinct({ projectId: traces.projectId, traceId: traces.traceId })
+          .from(traces)
+          .where(inArray(traces.traceId, ids));
+  const stored = new Set(found.map((row) => `${row.projectId}:${row.traceId}`));
+  return rows.map((row) => ({
+    ...row,
+    traceStored: stored.has(`${row.projectId}:${row.traceId}`),
+  }));
 }
 
 // ── Workflow runs ───────────────────────────────────────────────────────

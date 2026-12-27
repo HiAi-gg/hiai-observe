@@ -31,7 +31,7 @@ const projectId = z
 export function createObserveMcpServer(options: ObserveMcpOptions): McpServer {
   const baseUrl = options.baseUrl.replace(/\/$/, "");
   const send = options.fetch ?? ((url: URL, init: RequestInit) => fetch(url, init));
-  const server = new McpServer({ name: "hiai-observe", version: "0.3.0" });
+  const server = new McpServer({ name: "hiai-observe", version: "0.3.1" });
 
   /** Call the Observe API and return parsed JSON (or throw with a readable message). */
   async function call(path: string, query?: Query, patch?: unknown): Promise<unknown> {
@@ -141,7 +141,7 @@ export function createObserveMcpServer(options: ObserveMcpOptions): McpServer {
 
   tool(
     "observe_get_issue",
-    "Full detail for one issue: stack trace, metadata, and recent events.",
+    "Full detail for one issue: stack trace, metadata, and recent events. Pass the traceId of an event with traceStored=true to observe_get_trace to see what led to the error.",
     { id: z.string().describe("Issue id") },
     (a) => call(`/api/issues/${encodeURIComponent(String(a.id))}`),
   );
@@ -184,7 +184,7 @@ export function createObserveMcpServer(options: ObserveMcpOptions): McpServer {
 
   tool(
     "observe_get_trace",
-    "All spans of one trace with timing, status, model, tokens, and attributes.",
+    "All spans of one trace with timing, status, model, tokens, and attributes, plus the issues reported inside it. Pass the traceId to observe_search_logs for its logs.",
     { traceId: z.string().min(1).describe("Trace id, as returned by observe_list_traces") },
     (a) => call(`/api/traces/${encodeURIComponent(String(a.traceId))}`),
   );

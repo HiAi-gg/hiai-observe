@@ -4,6 +4,7 @@ import { parseLimit, parseOffset } from "../lib/pagination.js";
 import { applyScope, assertResourceProject, isScope } from "../lib/project-scope.js";
 import { db } from "../store/db.js";
 import { events } from "../store/schema.js";
+import { markStoredTraces } from "../store/traces.js";
 
 export const eventsPlugin = new Elysia({ prefix: "/api" })
   .get(
@@ -36,7 +37,12 @@ export const eventsPlugin = new Elysia({ prefix: "/api" })
         db.select({ value: count() }).from(events).where(where),
       ]);
 
-      return { data: rows, total: total[0]?.value ?? 0, limit: lim, offset: off };
+      return {
+        data: await markStoredTraces(rows),
+        total: total[0]?.value ?? 0,
+        limit: lim,
+        offset: off,
+      };
     },
     {
       query: t.Object({

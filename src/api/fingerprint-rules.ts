@@ -2,6 +2,7 @@ import { and, count, desc, eq } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 import { parseLimit, parseOffset } from "../lib/pagination.js";
 import { applyScope, assertResourceProject, isScope } from "../lib/project-scope.js";
+import { isSlowPattern } from "../lib/slow-pattern.js";
 import { db } from "../store/db.js";
 import { fingerprintRules } from "../store/schema.js";
 
@@ -58,6 +59,10 @@ export const fingerprintRulesPlugin = new Elysia({ prefix: "/api/fingerprint-rul
       }
       const boundProjectId = scope.admin ? body.projectId : (scope.projectId as string);
 
+      if (isSlowPattern(body.pattern)) {
+        set.status = 400;
+        return { error: "Pattern repeats a group that already repeats, which can be very slow" };
+      }
       try {
         new RegExp(body.pattern);
       } catch {
@@ -150,6 +155,10 @@ export const fingerprintRulesPlugin = new Elysia({ prefix: "/api/fingerprint-rul
       }
 
       if (body.pattern) {
+        if (isSlowPattern(body.pattern)) {
+          set.status = 400;
+          return { error: "Pattern repeats a group that already repeats, which can be very slow" };
+        }
         try {
           new RegExp(body.pattern);
         } catch {

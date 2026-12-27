@@ -45,6 +45,7 @@ import { logger } from "./lib/logger.js";
 import { openapiRoutes } from "./lib/openapi.js";
 import { gateStaffUi } from "./lib/staff-ui-gate.js";
 import { authGuard, resolveProjectId } from "./middleware/auth.js";
+import { ingestCorsPlugin } from "./middleware/ingest-cors.js";
 import { metricsPlugin } from "./middleware/metrics.js";
 import { rateLimiterPlugin } from "./middleware/rate-limiter.js";
 import { requestIdPlugin } from "./middleware/request-id.js";
@@ -151,6 +152,7 @@ const dispatch = (request: Request): Promise<Response> => app.handle(request);
 const app = new Elysia()
   .use(requestIdPlugin)
   .use(secureHeadersPlugin)
+  .use(ingestCorsPlugin)
   .use(cors({ origin: corsOrigin }))
   .use(metricsPlugin)
   .derive(async ({ request }) => {

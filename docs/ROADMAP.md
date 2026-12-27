@@ -7,8 +7,6 @@ What we want to build next, in rough order. Open an issue to propose something o
 | Area | Item |
 |---|---|
 | Access | User roles, invitations, single sign-on (OIDC), audit log |
-| Access | Write-only ingest keys that are safe in a browser |
-| Errors | Apply uploaded source maps to stack traces |
 | Hosts | Containers, temperature and GPU in the ready-made host agent |
 | Uptime | Heartbeat (push) monitors, Docker health, several status pages per project |
 

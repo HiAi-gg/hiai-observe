@@ -108,6 +108,7 @@ export const alertsRoutes = new Elysia({ prefix: "/api/alerts" })
         "resource_threshold",
         "trace_error",
         "token_usage",
+        "ai_cost",
         "recovery",
         "cert_expiry",
       ] as const;
@@ -162,6 +163,7 @@ export const alertsRoutes = new Elysia({ prefix: "/api/alerts" })
             t.Literal("resource_threshold"),
             t.Literal("trace_error"),
             t.Literal("token_usage"),
+            t.Literal("ai_cost"),
             t.Literal("recovery"),
             t.Literal("cert_expiry"),
           ]),
@@ -263,6 +265,7 @@ export const alertsRoutes = new Elysia({ prefix: "/api/alerts" })
               t.Literal("resource_threshold"),
               t.Literal("trace_error"),
               t.Literal("token_usage"),
+              t.Literal("ai_cost"),
               t.Literal("recovery"),
               t.Literal("cert_expiry"),
             ]),

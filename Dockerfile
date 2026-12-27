@@ -16,10 +16,11 @@ COPY package.json bun.lock* ./
 COPY packages/ ./packages/
 RUN HUSKY=0 bun install --frozen-lockfile
 COPY src/ src/
-COPY scripts/generate-api-key.ts scripts/
+COPY scripts/generate-api-key.ts scripts/demo.ts scripts/
 COPY tsconfig.json ./
 RUN bun build src/index.ts --outdir dist --target bun \
-  && bun build scripts/generate-api-key.ts --outfile dist/gen-key.js --target bun
+  && bun build scripts/generate-api-key.ts --outfile dist/gen-key.js --target bun \
+  && bun build scripts/demo.ts --outfile dist/demo.js --target bun
 
 # ── Stage 3: Production deps only ─────────────────────────────────────
 FROM ${BUN_IMAGE} AS deps-production

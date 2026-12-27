@@ -46,10 +46,18 @@ jobs:
             npm publish --access public --provenance --ignore-scripts
           fi
 
+      # Hand-written notes, if there are any for this tag.
+      - name: Find release notes
+        id: notes
+        run: |
+          file=".github/notes/${GITHUB_REF_NAME}.md"
+          if [ -f "$file" ]; then echo "path=$file" >> "$GITHUB_OUTPUT"; fi
+
       - name: Create GitHub release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
+          body_path: ${{ steps.notes.outputs.path }}
+          generate_release_notes: ${{ steps.notes.outputs.path == '' }}
           draft: false
           prerelease: ${{ contains(github.ref_name, '-') }}

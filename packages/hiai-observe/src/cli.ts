@@ -1,5 +1,7 @@
 #!/usr/bin/env node
-/** `hiai-observe` command-line client. Read-only; built on the typed SDK client. */
+/** `hiai-observe` command-line client. Reads data, and uploads source maps. */
+import { readdir, readFile } from "node:fs/promises";
+import { basename, join, relative, sep } from "node:path";
 import { HiaiClient, HiaiError } from "./client.js";
 
 const BASE_URL = (process.env.HIAI_OBSERVE_URL ?? "http://localhost:8001").replace(/\/$/, "");
@@ -108,7 +110,58 @@ interface Gpu {
   name?: string;
 }
 
+async function findMaps(dir: string): Promise<string[]> {
+  const entries = await readdir(dir, { withFileTypes: true });
+  const found = await Promise.all(
+    entries.map((entry) => {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) return entry.name === "node_modules" ? [] : findMaps(path);
+      return entry.isFile() && /\.[cm]?js\.map$/.test(entry.name) ? [path] : [];
+    }),
+  );
+  return found.flat();
+}
+
+async function uploadMap(projectId: string, release: string, name: string, path: string) {
+  const content = await readFile(path);
+  for (let attempt = 1; ; attempt++) {
+    const form = new FormData();
+    form.set("release", release);
+    form.set("name", name);
+    form.set("file", new Blob([content], { type: "application/json" }), basename(path));
+    const res = await fetch(`${BASE_URL}/api/sourcemaps/${projectId}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${API_KEY}` },
+      body: form,
+    });
+    if (res.ok) return;
+    if (res.status !== 429 || attempt === 5) {
+      throw new HiaiError(`Upload of ${name} failed`, res.status, await res.text());
+    }
+    const seconds = Number(res.headers.get("retry-after")) || 5;
+    await new Promise((resolve) => setTimeout(resolve, Math.min(seconds, 60) * 1000));
+  }
+}
+
 const commands: Record<string, () => Promise<void>> = {
+  sourcemaps: async () => {
+    const usage = "Usage: hiai-observe sourcemaps upload <folder> --release <release>";
+    const [, action, dir] = argv;
+    const release = flag("--release");
+    if (action !== "upload" || !dir || dir.startsWith("--") || !release) throw new Error(usage);
+    const projectId = flag("--project") ?? (await client.projects.list()).projects[0]?.id;
+    if (!projectId) throw new Error("No project found. Pass --project <id>.");
+    const maps = await findMaps(dir);
+    if (maps.length === 0) throw new Error(`No .js.map files in ${dir}`);
+    const names = maps.map((path) => relative(dir, path).split(sep).join("/").slice(0, -4));
+    for (const [index, path] of maps.entries()) {
+      await uploadMap(projectId, release, names[index] ?? "", path);
+      if (!IS_JSON) console.log(`uploaded ${names[index]}`);
+    }
+    if (IS_JSON) console.log(JSON.stringify({ release, uploaded: names }, null, 2));
+    else console.log(`${maps.length} source maps for ${release}`);
+  },
+
   dashboard: () =>
     show(client.dashboard.get(), (d) => {
       fields([
@@ -157,6 +210,8 @@ const commands: Record<string, () => Promise<void>> = {
         ["First seen (UTC)", date(issue.firstSeen)],
         ["Last seen (UTC)", date(issue.lastSeen)],
       ]);
+      const trace = issue.events.find((e) => e.traceStored)?.traceId;
+      if (trace) fields([["Trace", trace]]);
       printStack(issue.events[0]?.stackTrace);
       console.log("\nRecent events:");
       table(issue.events.slice(0, 5), [
@@ -341,6 +396,8 @@ Commands:
   infra                  Host resources, containers, and GPU stats
   alerts [opts]          Alert rules and recent history
   health                 Quick connectivity check
+  sourcemaps upload <folder> --release <release>
+                         Upload source maps, so that stack traces show your sources
 
 Global flags:
   --json                 Output raw JSON instead of formatted tables

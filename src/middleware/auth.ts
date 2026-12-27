@@ -1,7 +1,11 @@
 import type { Context } from "elysia";
 import { adminKeyFromRequest } from "../lib/admin-auth.js";
-import { lookupProject, resolveApiKey } from "../lib/auth.js";
-import { hasReservedRouteCredential, ingestAuthorization } from "../lib/auth-key.js";
+import { lookupIngestProject, lookupProject, resolveApiKey } from "../lib/auth.js";
+import {
+  hasReservedRouteCredential,
+  ingestAuthorization,
+  isSentryIngestPath,
+} from "../lib/auth-key.js";
 import { resolveStaffSession } from "../lib/better-auth.js";
 import { isIssueReadRoute, issueReadKeyFromRequest } from "../lib/issue-read-credential.js";
 import { checkWriteAccess } from "../lib/rbac.js";
@@ -82,7 +86,8 @@ export async function resolveProjectId(request: Request): Promise<string | undef
     return undefined;
   }
 
-  const project = await lookupProject(parsed.apiKey);
+  const sendsEvents = request.method === "POST" && isSentryIngestPath(path);
+  const project = await (sendsEvents ? lookupIngestProject : lookupProject)(parsed.apiKey);
   return project?.projectId;
 }
 

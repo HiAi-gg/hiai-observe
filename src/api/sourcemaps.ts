@@ -1,21 +1,15 @@
-import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import { Elysia, t } from "elysia";
 import { logger } from "../lib/logger.js";
 import { applyScope, assertResourceProject, isScope } from "../lib/project-scope.js";
+import {
+  deleteSourceMaps,
+  listSourceMaps,
+  readSourceMap,
+  SourceMapError,
+  saveSourceMap,
+} from "../lib/sourcemaps.js";
 
 const MAX_SOURCEMAP_BYTES = 10 * 1024 * 1024;
-
-const SOURCEMAPS_DIR = join(process.cwd(), "sourcemaps");
-
-async function ensureDir(dir: string) {
-  if (!existsSync(dir)) await mkdir(dir, { recursive: true });
-}
-
-function projectDir(projectId: string) {
-  return join(SOURCEMAPS_DIR, projectId);
-}
 
 export const sourcemapsRoutes = new Elysia({ prefix: "/api/sourcemaps" })
 
@@ -34,23 +28,31 @@ export const sourcemapsRoutes = new Elysia({ prefix: "/api/sourcemaps" })
           set.status = 403;
           return { error: "Forbidden: project mismatch" };
         }
-        await ensureDir(SOURCEMAPS_DIR);
-        const dir = projectDir(params.projectId);
-        await ensureDir(dir);
 
         const { file, release } = body;
         if (file.size > MAX_SOURCEMAP_BYTES) {
           set.status = 413;
           return { error: "Payload too large", detail: "Max size: 10MB" };
         }
-
-        const safeName = release.replace(/[^a-zA-Z0-9._-]/g, "_");
-        const filePath = join(dir, `${safeName}.map`);
-        const buffer = Buffer.from(await file.arrayBuffer());
-        await writeFile(filePath, buffer);
-
-        return { uploaded: true, projectId: params.projectId, release, size: buffer.length };
+        const content = Buffer.from(await file.arrayBuffer());
+        const name = await saveSourceMap(
+          params.projectId,
+          release,
+          body.name ?? (file.name || "bundle.js.map"),
+          content,
+        );
+        return {
+          uploaded: true,
+          projectId: params.projectId,
+          release,
+          name,
+          size: content.length,
+        };
       } catch (err) {
+        if (err instanceof SourceMapError) {
+          set.status = 400;
+          return { error: err.message };
+        }
         logger.error("Source map upload failed", { error: String(err) });
         set.status = 500;
         return { error: "Upload failed" };
@@ -58,14 +60,19 @@ export const sourcemapsRoutes = new Elysia({ prefix: "/api/sourcemaps" })
     },
     {
       params: t.Object({ projectId: t.String({ format: "uuid" }) }),
-      body: t.Object({ file: t.File(), release: t.String({ minLength: 1, maxLength: 200 }) }),
+      body: t.Object({
+        file: t.File(),
+        release: t.String({ minLength: 1, maxLength: 200 }),
+        /** Path of the bundled file, such as assets/app.js. Default: the uploaded file's name. */
+        name: t.Optional(t.String({ minLength: 1, maxLength: 500 })),
+      }),
     },
   )
 
   // Download source map for a release
   .get(
     "/:projectId/:release",
-    async ({ params, request, set }) => {
+    async ({ params, query, request, set }) => {
       const scope = await applyScope({
         request,
         set,
@@ -76,16 +83,18 @@ export const sourcemapsRoutes = new Elysia({ prefix: "/api/sourcemaps" })
         return { error: "Forbidden: project mismatch" };
       }
 
-      const dir = projectDir(params.projectId);
-      const safeName = params.release.replace(/[^a-zA-Z0-9._-]/g, "_");
-      const filePath = join(dir, `${safeName}.map`);
-
-      if (!existsSync(filePath)) {
+      let content: string | null;
+      try {
+        content = await readSourceMap(params.projectId, params.release, query.name);
+      } catch (err) {
+        if (!(err instanceof SourceMapError)) throw err;
+        set.status = 400;
+        return { error: err.message };
+      }
+      if (content === null) {
         set.status = 404;
         return { error: "Source map not found" };
       }
-
-      const content = await readFile(filePath, "utf-8");
       return new Response(content, {
         headers: { "Content-Type": "application/json" },
       });
@@ -95,6 +104,7 @@ export const sourcemapsRoutes = new Elysia({ prefix: "/api/sourcemaps" })
         projectId: t.String({ format: "uuid" }),
         release: t.String(),
       }),
+      query: t.Object({ name: t.Optional(t.String()) }),
     },
   )
 
@@ -112,19 +122,15 @@ export const sourcemapsRoutes = new Elysia({ prefix: "/api/sourcemaps" })
         return { error: "Forbidden: project mismatch" };
       }
 
-      const dir = projectDir(params.projectId);
-      if (!existsSync(dir)) return { releases: [] };
-
-      const files = await readdir(dir);
-      const releases = files.filter((f) => f.endsWith(".map")).map((f) => f.replace(".map", ""));
-      return { releases };
+      const files = await listSourceMaps(params.projectId);
+      return { releases: [...new Set(files.map((file) => file.release))], files };
     },
     {
       params: t.Object({ projectId: t.String({ format: "uuid" }) }),
     },
   )
 
-  // Delete a source map
+  // Delete the source maps of a release
   .delete(
     "/:projectId/:release",
     async ({ params, request, set }) => {
@@ -138,17 +144,11 @@ export const sourcemapsRoutes = new Elysia({ prefix: "/api/sourcemaps" })
         return { error: "Forbidden: project mismatch" };
       }
 
-      const { unlink } = await import("node:fs/promises");
-      const dir = projectDir(params.projectId);
-      const safeName = params.release.replace(/[^a-zA-Z0-9._-]/g, "_");
-      const filePath = join(dir, `${safeName}.map`);
-
-      if (!existsSync(filePath)) {
+      const deleted = await deleteSourceMaps(params.projectId, params.release);
+      if (!deleted) {
         set.status = 404;
         return { error: "Source map not found" };
       }
-
-      await unlink(filePath);
       return { deleted: true };
     },
     {

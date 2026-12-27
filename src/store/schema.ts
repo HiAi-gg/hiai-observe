@@ -11,6 +11,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
@@ -32,6 +33,9 @@ export const projects = pgTable(
     apiKey: text("api_key"), // DEPRECATED: kept for migration, will be removed after backfill
     apiKeyHash: text("api_key_hash"), // bcrypt hash of API key
     keyPrefix: text("key_prefix"), // first 8 chars of API key, for narrowing bcrypt lookups
+    // Write-only key for browsers and apps. Public by design (it ships in client
+    // bundles), so it is stored and shown as is. See lib/auth.ts.
+    ingestKey: text("ingest_key"),
     customDomain: text("custom_domain"),
     logoUrl: text("logo_url"),
     description: text("description"),
@@ -53,6 +57,7 @@ export const projects = pgTable(
   (t) => [
     index("projects_key_prefix_idx").on(t.keyPrefix),
     index("projects_tenant_id_idx").on(t.tenantId),
+    uniqueIndex("projects_ingest_key_idx").on(t.ingestKey),
   ],
 );
 
@@ -97,6 +102,7 @@ export const events = pgTable(
     fingerprint: text("fingerprint"),
     sdk: text("sdk"),
     environment: text("environment"),
+    traceId: text("trace_id"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (t) => [
@@ -105,6 +111,9 @@ export const events = pgTable(
     index("events_created_idx").on(t.createdAt),
     index("events_project_created_idx").on(t.projectId, t.createdAt),
     index("events_level_idx").on(t.level),
+    index("events_project_trace_idx")
+      .on(t.projectId, t.traceId)
+      .where(sql`${t.traceId} is not null`),
   ],
 );
 

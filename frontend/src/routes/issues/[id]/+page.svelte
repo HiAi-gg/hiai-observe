@@ -161,12 +161,14 @@ function parseStackTrace(raw: unknown): string | null {
   if (Array.isArray(raw))
     return [...raw]
       .reverse()
-      .map((f: Record<string, unknown>) => {
+      .map((f: Record<string, unknown>, index) => {
         const loc = (f.filename as string) || (f.abs_path as string) || "?";
         const fn = (f.function as string) || "<anonymous>";
         const line = f.lineno ? `:${f.lineno}` : "";
         const col = f.colno ? `:${f.colno}` : "";
-        return `  at ${fn} (${loc}${line}${col})`;
+        const source = f.contextLine ?? f.context_line;
+        const code = index === 0 && typeof source === "string" ? `\n     > ${source.trim()}` : "";
+        return `  at ${fn} (${loc}${line}${col})${code}`;
       })
       .join("\n");
   return JSON.stringify(raw, null, 2);
@@ -237,6 +239,19 @@ const userContext = $derived.by(() => {
   const rp = rawPayload;
   return (rp?.user as Record<string, unknown>) ?? null;
 });
+
+// Shown elsewhere on the page, or bookkeeping of the server.
+const HIDDEN_METADATA = [
+  "stackTrace",
+  "rawPayload",
+  "breadcrumbs",
+  "reopenedAt",
+  "reopenCount",
+  "lastMessage",
+];
+const contextEntries = $derived(
+  Object.entries(issue?.metadata ?? {}).filter(([key]) => !HIDDEN_METADATA.includes(key)),
+);
 
 // Affected users: collect unique users from all events
 const affectedUsers = $derived.by(() => {
@@ -316,6 +331,10 @@ const sparklinePath = $derived.by(() => {
           </span>
           <span class="text-sm text-[var(--muted-foreground)]">&middot;</span>
           <span class="text-sm text-[var(--muted-foreground)]">First seen {timeAgo(issue.firstSeen)}</span>
+          {#if typeof issue.metadata?.reopenedAt === "string" && issue.status === "unresolved"}
+            <span class="text-sm text-[var(--muted-foreground)]">&middot;</span>
+            <span class="text-sm font-medium text-[var(--warning)]">Came back {timeAgo(issue.metadata.reopenedAt)}</span>
+          {/if}
         </div>
       </div>
       <div class="flex items-center gap-2">
@@ -367,8 +386,11 @@ const sparklinePath = $derived.by(() => {
           <div class="flex items-center gap-2 border-b border-[var(--border)] bg-[var(--accent)]/50 px-4 py-2.5">
             <svg class="h-4 w-4 text-[var(--muted-foreground)]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"/></svg>
             <h2 class="text-sm font-semibold text-[var(--muted-foreground)]">Stack Trace</h2>
-            <button type="button" onclick={() => { showRaw = !showRaw; }}
-              class="ml-auto rounded px-2 py-0.5 text-[10px] font-medium transition-colors {showRaw ? 'bg-[color-mix(in_oklch,var(--primary)_12%,transparent)] text-[var(--primary)]' : 'text-[var(--muted-foreground)] hover:bg-[var(--accent)]'}">
+            {#if selectedEvent?.traceId && selectedEvent.traceStored}
+              <a href="/traces/{selectedEvent.traceId}?projectId={issue.projectId}" class="ml-auto whitespace-nowrap rounded px-2 py-0.5 text-xs font-medium text-[var(--primary)] hover:underline">View trace</a>
+            {/if}
+            <button type="button" onclick={() => { showRaw = !showRaw; }} style:margin-left={selectedEvent?.traceStored ? null : "auto"}
+              class="rounded px-2 py-0.5 text-[10px] font-medium transition-colors {showRaw ? 'bg-[color-mix(in_oklch,var(--primary)_12%,transparent)] text-[var(--primary)]' : 'text-[var(--muted-foreground)] hover:bg-[var(--accent)]'}">
               {showRaw ? "Stack Trace" : "View Raw"}
             </button>
             {#if events.length > 1}
@@ -641,21 +663,6 @@ const sparklinePath = $derived.by(() => {
           {/if}
         </div>
 
-        <!-- Tags -->
-        {#if issue.metadata && typeof issue.metadata === "object" && Object.keys(issue.metadata).length > 0}
-          <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 space-y-3">
-            <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Tags</h3>
-            <div class="flex flex-wrap gap-1.5">
-              {#each Object.entries(issue.metadata).filter(([k]) => !["stackTrace", "rawPayload", "breadcrumbs"].includes(k)) as [key, value] (key)}
-                <span class="inline-flex items-center gap-1 rounded-md bg-[var(--accent)] px-2 py-1 text-xs">
-                  <span class="text-[var(--muted-foreground)]">{key}:</span>
-                  <span class="font-medium text-[var(--muted-foreground)]">{typeof value === "object" ? JSON.stringify(value) : String(value)}</span>
-                </span>
-              {/each}
-            </div>
-          </div>
-        {/if}
-
         <!-- Affected Users -->
         {#if affectedUsers.length > 0}
           <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 space-y-3">
@@ -680,11 +687,11 @@ const sparklinePath = $derived.by(() => {
         {/if}
 
         <!-- Metadata -->
-        {#if issue.metadata && Object.keys(issue.metadata).length > 0}
+        {#if contextEntries.length > 0}
           <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 space-y-3">
             <h3 class="text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Context</h3>
             <dl class="space-y-2">
-              {#each Object.entries(issue.metadata).filter(([k]) => !["stackTrace", "rawPayload", "breadcrumbs"].includes(k)) as [key, value] (key)}
+              {#each contextEntries as [key, value] (key)}
                 <div>
                   <dt class="text-[10px] uppercase tracking-wider text-[var(--muted-foreground)]">{key}</dt>
                   <dd class="mt-0.5 break-all text-xs text-[var(--muted-foreground)]">{typeof value === "object" ? JSON.stringify(value) : String(value)}</dd>

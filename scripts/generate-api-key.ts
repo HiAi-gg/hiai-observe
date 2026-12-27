@@ -5,7 +5,7 @@
 
 import { randomUUID } from "crypto";
 import { eq } from "drizzle-orm";
-import { hashApiKey } from "../src/lib/auth.js";
+import { generateIngestKey, hashApiKey } from "../src/lib/auth.js";
 import { db } from "../src/store/db.js";
 import { projects } from "../src/store/schema.js";
 
@@ -28,13 +28,15 @@ async function generateKey() {
   const { hash, prefix } = await hashApiKey(apiKey);
 
   // Check if project exists
+  let ingestKey: string = generateIngestKey();
   const existing = await db.select().from(projects).where(eq(projects.slug, slug)).limit(1);
 
   if (existing[0]) {
     // Update existing project with new key (clear any legacy plaintext key)
+    ingestKey = existing[0].ingestKey ?? ingestKey;
     await db
       .update(projects)
-      .set({ apiKeyHash: hash, keyPrefix: prefix, apiKey: null })
+      .set({ apiKeyHash: hash, keyPrefix: prefix, apiKey: null, ingestKey })
       .where(eq(projects.id, existing[0].id));
     console.log(`\nUpdated API key for existing project:`);
     console.log(`  Project:  ${existing[0].name}`);
@@ -45,14 +47,16 @@ async function generateKey() {
     const id = randomUUID();
     await db
       .insert(projects)
-      .values({ id, name: projectName, slug, apiKeyHash: hash, keyPrefix: prefix });
+      .values({ id, name: projectName, slug, apiKeyHash: hash, keyPrefix: prefix, ingestKey });
     console.log(`\nCreated new project with API key:`);
     console.log(`  Project:  ${projectName}`);
     console.log(`  ID:       ${id}`);
     console.log(`  API Key:  ${apiKey}`);
   }
 
-  console.log(`\nUse in Sentry DSN: http://${apiKey}@localhost:8001/1`);
+  console.log(`  Ingest key: ${ingestKey} (can only send data, safe in a browser)`);
+
+  console.log(`\nUse in Sentry DSN: http://${ingestKey}@localhost:8001/1`);
   console.log(`Use as Bearer:     Authorization: Bearer ${apiKey}`);
 }
 

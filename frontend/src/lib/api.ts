@@ -466,6 +466,7 @@ export async function getTokenUsage(groupBy: "model" | "agent" | "workflow", fro
 
 interface RawTraceDetail {
   traceId: string;
+  issues?: TraceDetail["issues"];
   spans: Array<{
     id: string;
     spanId: string;
@@ -502,6 +503,7 @@ export async function getTrace(id: string, projectId?: string): Promise<TraceDet
     duration_ms: end - Date.parse(first.startTime),
     status: root.status ?? "unset",
     start_time: first.startTime,
+    issues: result.issues ?? [],
     spans: result.spans.map((span) => ({
       span_id: span.spanId,
       parent_span_id: span.parentSpanId ?? undefined,
@@ -533,6 +535,7 @@ export async function createAlert(data: {
       | "resource_threshold"
       | "trace_error"
       | "token_usage"
+      | "ai_cost"
       | "recovery"
       | "cert_expiry";
     threshold: number;
@@ -607,6 +610,10 @@ export async function deleteProject(id: string) {
   return apiFetch<void>(`/api/projects/${id}`, { method: "DELETE" });
 }
 
+export async function createIngestKey(id: string) {
+  return apiFetch<{ ingestKey: string }>(`/api/projects/${id}/ingest-key`, { method: "POST" });
+}
+
 export async function rotateApiKey(id: string) {
   return apiFetch<{ apiKey: string }>(`/api/projects/${id}/rotate-key`, {
     method: "POST",
@@ -666,6 +673,9 @@ export interface IssueEvent {
   tags?: Record<string, string>;
   context?: Record<string, unknown>;
   sdk?: string;
+  traceId?: string | null;
+  /** The trace was sampled and is still stored. */
+  traceStored?: boolean;
   createdAt: string;
 }
 
@@ -820,6 +830,8 @@ export interface Trace {
 
 export interface TraceDetail extends Trace {
   spans: TraceSpan[];
+  /** Errors reported from inside this trace. */
+  issues: Array<Pick<Issue, "id" | "title" | "status">>;
 }
 
 export interface TraceSpan {
@@ -844,6 +856,7 @@ export interface AlertRule {
   name: string;
   condition: {
     type: string;
+    resource?: "cpu" | "memory" | "disk";
     operator: string;
     threshold: number;
     /** Window in seconds. */
@@ -860,6 +873,8 @@ export interface Project {
   id: string;
   name: string;
   slug: string;
+  /** Can only send data, so it is safe in a browser. */
+  ingestKey?: string | null;
   createdAt: string;
 }
 

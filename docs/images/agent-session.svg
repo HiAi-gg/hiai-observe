@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 509" width="860" height="509" role="img" aria-labelledby="t d">
+<title id="t">Claude Code investigates an incident through HiAi Observe</title>
+<desc id="d">Asked why support replies got slow and expensive, the agent calls five Observe tools and answers: the shop@2.4.0 deploy leaks database connections in src/orders/lookup.ts, the agent retries with growing prompts, cost per reply rose from $0.06 to $1.48, and it advises a rollback.</desc>
+<style>.l{opacity:0;animation:s .35s ease-out forwards}@keyframes s{to{opacity:1}}@media (prefers-reduced-motion:reduce){.l{opacity:1;animation:none}}</style>
+<rect x=".5" y=".5" width="859" height="508" rx="10" fill="#0d1117" stroke="#30363d"/>
+<circle cx="24" cy="22" r="6" fill="#30363d"/><circle cx="44" cy="22" r="6" fill="#30363d"/><circle cx="64" cy="22" r="6" fill="#30363d"/>
+<text x="430" y="27" text-anchor="middle" fill="#8b949e" font-family="ui-sans-serif,system-ui,sans-serif" font-size="13">Claude Code + HiAi Observe</text>
+<path d="M0 44H860" stroke="#30363d"/>
+<g font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="14">
+<text class="l" style="animation-delay:0.2s" x="28" y="78" fill="#2dd4bf" font-weight="600" xml:space="preserve">&gt; Support replies got slow and expensive today. What broke, why, and what did it cost?</text>
+<text class="l" style="animation-delay:1.4s" x="28" y="112" fill="#8b949e" xml:space="preserve">● observe_dashboard</text>
+<text class="l" style="animation-delay:1.8s" x="28" y="133" fill="#8b949e" xml:space="preserve">● observe_ai_cost  groupBy: workflow</text>
+<text class="l" style="animation-delay:2.2s" x="28" y="154" fill="#8b949e" xml:space="preserve">● observe_list_issues</text>
+<text class="l" style="animation-delay:2.6s" x="28" y="175" fill="#8b949e" xml:space="preserve">● observe_get_issue  ToolTimeoutError: lookup_order timed out</text>
+<text class="l" style="animation-delay:3.0s" x="28" y="196" fill="#8b949e" xml:space="preserve">● observe_search_logs  traceId: 2b9d95eb…</text>
+<text class="l" style="animation-delay:4.2s" x="28" y="230" fill="#e6e6e6" font-weight="600" xml:space="preserve">The shop@2.4.0 deploy at 11:04 UTC today broke the order lookup that support replies</text>
+<text class="l" style="animation-delay:4.2s" x="28" y="251" fill="#e6e6e6" font-weight="600" xml:space="preserve">depend on. It has cost about $40 extra in AI spend so far.</text>
+<text class="l" style="animation-delay:5.6s" x="28" y="285" fill="#f0a35e" font-weight="600" xml:space="preserve">Why</text>
+<text class="l" style="animation-delay:5.8s" x="28" y="307" fill="#e6e6e6" xml:space="preserve">1. Connection leak: src/orders/lookup.ts:17 takes a database connection and never</text>
+<text class="l" style="animation-delay:5.8s" x="52" y="327" fill="#e6e6e6" xml:space="preserve">releases it.</text>
+<text class="l" style="animation-delay:6.6s" x="28" y="348" fill="#e6e6e6" xml:space="preserve">2. Pool exhausted: 20/20 connections in use and 14 requests waiting.</text>
+<text class="l" style="animation-delay:7.4s" x="28" y="369" fill="#e6e6e6" xml:space="preserve">3. Expensive retries: the agent calls the lookup again after each timeout, and each</text>
+<text class="l" style="animation-delay:7.4s" x="52" y="389" fill="#e6e6e6" xml:space="preserve">retry adds about 24,000 input tokens.</text>
+<text class="l" style="animation-delay:8.6s" x="28" y="423" fill="#f0a35e" font-weight="600" xml:space="preserve">Cost per reply   $0.06 before  →  $1.48 since the deploy (24x)</text>
+<text class="l" style="animation-delay:8.6s" x="28" y="445" fill="#f0a35e" font-weight="600" xml:space="preserve">Median time      6.9 s before  →  55.1 s</text>
+<text class="l" style="animation-delay:9.8s" x="28" y="479" fill="#2dd4bf" xml:space="preserve">Now: roll back to shop@2.3.9 and check that the pool drains.</text>
+</g></svg>

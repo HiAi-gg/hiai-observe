@@ -17,7 +17,9 @@ vi.mock("../../src/store/logs.js", () => ({
 // ── Mock auth ─────────────────────────────────────────────────────────
 vi.mock("../../src/lib/auth.js", () => ({
   resolveApiKey: vi.fn().mockReturnValue({ apiKey: "test-api-key" }),
-  lookupProject: vi.fn().mockResolvedValue({ projectId: "550e8400-e29b-41d4-a716-446655440000" }),
+  lookupIngestProject: vi
+    .fn()
+    .mockResolvedValue({ projectId: "550e8400-e29b-41d4-a716-446655440000" }),
 }));
 
 // ── Mock OTLP parser ─────────────────────────────────────────────────
@@ -301,7 +303,7 @@ describe("OTLP trace endpoint", () => {
     vi.clearAllMocks();
     // Restore default behavior
     vi.mocked(authModule.resolveApiKey).mockReturnValue({ apiKey: "test-api-key" });
-    vi.mocked(authModule.lookupProject).mockResolvedValue({ projectId: UUID });
+    vi.mocked(authModule.lookupIngestProject).mockResolvedValue({ projectId: UUID });
   });
 
   it("valid JSON trace payload returns 200", async () => {
@@ -405,7 +407,7 @@ describe("OTLP trace endpoint", () => {
 
   it("invalid auth returns 403", async () => {
     vi.mocked(authModule.resolveApiKey).mockReturnValue({ apiKey: "invalid-key" });
-    vi.mocked(authModule.lookupProject).mockResolvedValue(null);
+    vi.mocked(authModule.lookupIngestProject).mockResolvedValue(null);
 
     const res = await otlpRoutes.handle(
       new Request("http://localhost/v1/traces", {
@@ -501,7 +503,7 @@ describe("OTLP protobuf trace endpoint", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(authModule.resolveApiKey).mockReturnValue({ apiKey: "test-api-key" });
-    vi.mocked(authModule.lookupProject).mockResolvedValue({ projectId: UUID });
+    vi.mocked(authModule.lookupIngestProject).mockResolvedValue({ projectId: UUID });
   });
 
   it("application/x-protobuf trace returns 200", async () => {
@@ -643,7 +645,7 @@ describe("OTLP protobuf metrics endpoint", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(authModule.resolveApiKey).mockReturnValue({ apiKey: "test-api-key" });
-    vi.mocked(authModule.lookupProject).mockResolvedValue({ projectId: UUID });
+    vi.mocked(authModule.lookupIngestProject).mockResolvedValue({ projectId: UUID });
   });
 
   it("application/x-protobuf metrics returns 200", async () => {
@@ -706,7 +708,7 @@ describe("OTLP logs endpoint (JSON)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(authModule.resolveApiKey).mockReturnValue({ apiKey: "test-api-key" });
-    vi.mocked(authModule.lookupProject).mockResolvedValue({ projectId: UUID });
+    vi.mocked(authModule.lookupIngestProject).mockResolvedValue({ projectId: UUID });
   });
 
   it("valid JSON logs payload returns 200", async () => {
@@ -782,7 +784,7 @@ describe("OTLP logs endpoint (JSON)", () => {
 
   it("invalid logs auth returns 403", async () => {
     vi.mocked(authModule.resolveApiKey).mockReturnValue({ apiKey: "bad-key" });
-    vi.mocked(authModule.lookupProject).mockResolvedValue(null);
+    vi.mocked(authModule.lookupIngestProject).mockResolvedValue(null);
 
     const res = await otlpRoutes.handle(
       new Request("http://localhost/v1/logs", {
@@ -879,7 +881,7 @@ describe("OTLP logs endpoint (protobuf)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(authModule.resolveApiKey).mockReturnValue({ apiKey: "test-api-key" });
-    vi.mocked(authModule.lookupProject).mockResolvedValue({ projectId: UUID });
+    vi.mocked(authModule.lookupIngestProject).mockResolvedValue({ projectId: UUID });
   });
 
   it("application/x-protobuf logs returns 200", async () => {

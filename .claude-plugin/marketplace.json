@@ -9,7 +9,7 @@
     {
       "name": "hiai-observe",
       "source": "./plugins/hiai-observe",
-      "description": "Check errors, traces, AI cost, uptime, logs and infrastructure in your HiAi Observe instance.",
+      "description": "Ask what broke, why, and what it cost: errors, traces, AI cost, logs, uptime and servers from your self-hosted HiAi Observe.",
       "category": "monitoring"
     }
   ]

@@ -213,7 +213,7 @@ Migrations run when the app starts. The app is down for a few seconds. To go bac
 - [ ] API key, database password and Redis password are random
 - [ ] The first account exists, if you use `BETTER_AUTH_SECRET`
 - [ ] `BETTER_AUTH_ALLOW_SIGNUP` is not `true`
-- [ ] No project key is in a browser bundle
+- [ ] No project key (`ho_…`) is in a browser bundle; ingest keys (`hoi_…`) are fine
 - [ ] TLS configured via Caddy or reverse proxy
 - [ ] Docker socket mounted read-only or via socket proxy
 - [ ] `.env` is gitignored and never committed

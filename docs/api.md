@@ -77,7 +77,7 @@ Unauthenticated health check.
 
 **Response:**
 ```json
-{ "status": "ok", "version": "0.3.0" }
+{ "status": "ok", "version": "0.3.1" }
 ```
 
 ```bash
@@ -1229,7 +1229,10 @@ Create alert rule.
 }
 ```
 
-Condition types: `error_rate`, `uptime_down`, `resource_threshold`, `trace_error`, `token_usage`
+Condition types: `error_rate`, `uptime_down`, `resource_threshold`, `trace_error`, `token_usage`, `ai_cost`, `recovery`, `cert_expiry`
+
+`ai_cost` compares the estimated cost in USD, `token_usage` the number of tokens. Both count the last `duration` seconds and accept an optional `model`.
+
 Operators: `gt`, `lt`, `eq`, `gte`, `lte`
 Channel types: `telegram`, `discord`, `email`
 
@@ -1917,6 +1920,7 @@ List all projects in the workspace, ordered by creation time. Only the key **pre
       "slug": "production-api",
       "keyPrefix": "ho_a1b2c3d4",
       "apiKeyPreview": "ho_a1b2c3d4...",
+      "ingestKey": "hoi_0a1b2c3d4e5f60718293a4b5c6d7e8f9",
       "createdAt": "2026-06-01T12:00:00Z"
     }
   ]
@@ -1988,6 +1992,20 @@ Issue a new API key for the project. The old key is invalidated immediately. The
 curl -X POST http://localhost:8001/api/projects/PROJECT_UUID/rotate-key \
   -H "Authorization: Bearer YOUR_API_KEY"
 ```
+
+### POST /api/projects/:id/ingest-key
+
+Create the ingest key of a project, or replace it. The old one stops working at once. An ingest key (`hoi_…`) can only send data: Sentry events and OTLP. It is not a secret, so `GET /api/projects` returns it as `ingestKey` (`null` if the project has none).
+
+**Auth:** the key of the project, `ADMIN_API_KEY` or a staff session
+
+**Response (200):** `{ "ingestKey": "hoi_…" }`
+
+### DELETE /api/projects/:id/ingest-key
+
+Remove the ingest key. Clients that use it get `401` or `403`.
+
+**Response (200):** `{ "deleted": true }`
 
 ### DELETE /api/projects/:id
 
@@ -3152,91 +3170,59 @@ curl -X POST http://localhost:8001/api/agent/ingest \
 
 ## Source Maps (B.7)
 
-Source map storage for client-side stack trace resolution. Source maps are uploaded per project and per release identifier, written to a local `sourcemaps/<projectId>/<release>.map` directory tree (relative to `process.cwd()`), and downloaded as raw `application/json`. The route plugin is registered with prefix `/api/sourcemaps`.
+Source maps turn minified stack traces into original files, lines and functions. Observe applies them when an event arrives, to frames whose file matches an uploaded map of the same release. Events that arrived earlier do not change.
 
-> **Note:** this route plugin is **not** registered behind the global API-key auth middleware at the time of writing — calls succeed without a Bearer token. Source map files are served back to anyone who knows the URL, so treat the file paths as unguessable secrets (UUID project ID + opaque release name).
+All routes need the project key, `ADMIN_API_KEY` or a staff session. Ingest keys cannot use them. The CLI command `hiai-observe sourcemaps upload <folder> --release <release>` calls the first route for every map in a folder.
+
+Files are kept in `sourcemaps/` under the working directory of the server (the `sourcemaps` volume with Compose). A release holds up to 1000 maps, and the 50 newest releases of a project are kept.
 
 ### POST /api/sourcemaps/:projectId
 
-Upload a `.map` file for a specific release. Stored at `<cwd>/sourcemaps/<projectId>/<sanitizedRelease>.map`. The `release` form field is sanitized to `[a-zA-Z0-9._-]` (anything else replaced with `_`) before being used as a filename.
+Upload one source map.
 
-**Auth:** none enforced by the route (see note above).
-
-**Path params:**
-- `projectId` (UUID, required) — owning project.
-
-**Body:** `multipart/form-data` with two fields:
-- `file` (File, required) — the `.map` source map content (any size; written verbatim).
-- `release` (string, required) — release identifier (sanitized server-side).
+**Body:** `multipart/form-data`
+- `file` (File, required) — a version 3 source map, up to 10 MB.
+- `release` (string, required, up to 200 characters) — must equal the `release` that the SDK sends.
+- `name` (string, optional) — path of the bundled file, such as `assets/app.js`. Default: the name of the uploaded file. Set it when two bundles have the same file name.
 
 **Response (200):**
 ```json
-{ "uploaded": true, "projectId": "<uuid>", "release": "<release>", "size": 12345 }
+{ "uploaded": true, "projectId": "<uuid>", "release": "shop@1.0.0", "name": "assets/app.js", "size": 12345 }
 ```
 
-**Response (400):** `{ "error": "Missing 'file' in form data" }` or `{ "error": "Missing 'release' in form data" }`.
-
-**Response (500):** `{ "error": "Upload failed" }`.
+**Response (400):** not a source map, or too many maps in the release. **Response (403):** the key belongs to another project. **Response (413):** larger than 10 MB.
 
 ```bash
 curl -X POST http://localhost:8001/api/sourcemaps/$PROJECT_ID \
-  -F "file=@./main.abc123.js.map" \
-  -F "release=main@1.2.3"
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -F "file=@./dist/assets/app.js.map" \
+  -F "name=assets/app.js" \
+  -F "release=shop@1.0.0"
 ```
 
 ### GET /api/sourcemaps/:projectId
 
-List the release identifiers of all source maps uploaded for a project. The directory is auto-created on first upload; if no uploads exist yet, the response is `{ "releases": [] }`.
-
-**Auth:** none enforced by the route.
-
-**Path params:**
-- `projectId` (UUID, required).
+List the uploaded maps.
 
 **Response (200):**
 ```json
-{ "releases": ["main@1.2.3", "main@1.2.4"] }
-```
-
-```bash
-curl http://localhost:8001/api/sourcemaps/$PROJECT_ID
+{
+  "releases": ["shop@1.0.0"],
+  "files": [{ "release": "shop@1.0.0", "name": "assets/app.js" }]
+}
 ```
 
 ### GET /api/sourcemaps/:projectId/:release
 
-Download a previously uploaded source map. The file is read from disk and returned with `Content-Type: application/json`.
-
-**Auth:** none enforced by the route.
-
-**Path params:**
-- `projectId` (UUID, required).
-- `release` (string, required) — release identifier (sanitized server-side, must match the upload name modulo sanitization).
-
-**Response (200):** raw source map JSON (`Content-Type: application/json`).
+Download a map as JSON. Use `?name=assets/app.js` when the release has several.
 
 **Response (404):** `{ "error": "Source map not found" }`.
-
-```bash
-curl -OJ http://localhost:8001/api/sourcemaps/$PROJECT_ID/main@1.2.3
-```
 
 ### DELETE /api/sourcemaps/:projectId/:release
 
-Delete a single source map file from disk.
+Delete all maps of a release.
 
-**Auth:** none enforced by the route.
-
-**Path params:**
-- `projectId` (UUID, required).
-- `release` (string, required).
-
-**Response (200):** `{ "deleted": true }`.
-
-**Response (404):** `{ "error": "Source map not found" }`.
-
-```bash
-curl -X DELETE http://localhost:8001/api/sourcemaps/$PROJECT_ID/main@1.2.3
-```
+**Response (200):** `{ "deleted": true }`. **Response (404):** `{ "error": "Source map not found" }`.
 
 ---
 
@@ -3301,7 +3287,7 @@ curl http://localhost:8001/api/badges/my-project/uptime
 
 ## Fingerprint Rules (B.9)
 
-Custom fingerprinting rules override the default issue-grouping algorithm for matching error events. Each rule pairs a regex `pattern` with a `groupBy` field (`message` / `stack` / `type`) and is scoped to a single project. The route plugin is registered with prefix `/api/fingerprint-rules` and uses `src/lib/auth.ts#authorizeProject` for per-request authorization — the API key resolves to a `projectId`, and any cross-project access is rejected with `403`.
+By default, events with the same exception type and the same innermost in-app frame form one issue. Custom fingerprinting rules override this for matching events. Each rule pairs a regex `pattern` with a `groupBy` field (`message` / `stack` / `type`) and is scoped to a single project. The route plugin is registered with prefix `/api/fingerprint-rules` and uses `src/lib/auth.ts#authorizeProject` for per-request authorization — the API key resolves to a `projectId`, and any cross-project access is rejected with `403`.
 
 > **Note:** the body `pattern` is validated with `new RegExp(pattern)` on POST and PUT — invalid regex returns `400 { "error": "Invalid regex pattern" }`. `groupBy` must be one of `message`, `stack`, `type` (defaults to `message` on POST when omitted).
 

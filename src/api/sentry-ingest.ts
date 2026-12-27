@@ -6,11 +6,12 @@ import { groupEvent, groupEventInTransaction } from "../ingestion/grouper.js";
 import { parseEnvelopeItems, readEnvelope } from "../ingestion/sentry-envelope.js";
 import type { SentryEvent } from "../ingestion/sentry-parser.js";
 import { extractBreadcrumbs, parseSentryEvent } from "../ingestion/sentry-parser.js";
-import { lookupProject, resolveApiKey } from "../lib/auth.js";
+import { lookupIngestProject, lookupProject, resolveApiKey } from "../lib/auth.js";
 import { ingestAuthorization } from "../lib/auth-key.js";
 import { checkWriteAccess } from "../lib/rbac.js";
 import { bodyErrorResponse, readBody } from "../lib/request-body.js";
 import { scopedSentryProject } from "../lib/sentry-ingest-credential.js";
+import { applySourceMaps } from "../lib/sourcemaps.js";
 import { db } from "../store/db.js";
 import { insertLogs } from "../store/logs.js";
 import { events, issues, sentryIngestReceipts } from "../store/schema.js";
@@ -41,7 +42,7 @@ const sentryEventSchema = z
  *
  * Triage-relevant fields kept: tags, extra, user, contexts, release,
  * environment, server_name, the last N breadcrumbs, and the last N stack
- * frames from the first exception value.
+ * frames of the primary exception.
  */
 function buildEventContext(
   parsed: ReturnType<typeof parseSentryEvent>,
@@ -90,16 +91,16 @@ function buildEventContext(
     timestamp: typeof c?.timestamp === "number" ? c.timestamp : null,
   }));
 
-  // Keep last N stack frames from the first exception (most recent frame = origin)
-  const firstExc = raw.exception?.values?.[0];
-  const frames = Array.isArray(firstExc?.stacktrace?.frames) ? firstExc.stacktrace.frames : [];
-  const trimmedFrames = frames.slice(-MAX_STACK_FRAMES_STORED).map((f) => ({
-    filename: typeof f?.filename === "string" ? f.filename : "<unknown>",
-    function: typeof f?.function === "string" ? f.function : "<unknown>",
-    lineno: typeof f?.lineno === "number" ? f.lineno : undefined,
-    colno: typeof f?.colno === "number" ? f.colno : undefined,
-    in_app: typeof f?.in_app === "boolean" ? f.in_app : undefined,
-  }));
+  // Keep the last N stack frames (the most recent frame is the origin)
+  const trimmedFrames = (parsed.exception?.stacktrace ?? [])
+    .slice(-MAX_STACK_FRAMES_STORED)
+    .map((f) => ({
+      filename: f.filename,
+      function: f.function,
+      lineno: f.lineno,
+      colno: f.colno,
+      in_app: f.inApp,
+    }));
 
   // Build the trimmed context. Only include non-empty sections.
   const context: Record<string, unknown> = {};
@@ -153,11 +154,14 @@ function buildEventContext(
   return null;
 }
 
-async function authorizeProject(authHeader: string | undefined): Promise<string | null> {
+async function authorizeProject(
+  authHeader: string | undefined,
+  lookup = lookupProject,
+): Promise<string | null> {
   const parsed = resolveApiKey(authHeader);
   if (!parsed) return null;
 
-  const project = await lookupProject(parsed.apiKey);
+  const project = await lookup(parsed.apiKey);
   return project?.projectId ?? null;
 }
 
@@ -190,11 +194,13 @@ function storedEvent(
     tags: Object.keys(parsed.tags).length > 0 ? parsed.tags : null,
     context: buildEventContext(parsed),
     fingerprint: parsed.eventId,
+    traceId: parsed.traceId ?? null,
     sdk: parsed.sdk ? `${parsed.sdk.name}@${parsed.sdk.version}` : null,
   };
 }
 
 async function ingestEvent(projectId: string, parsed: ParsedEvent) {
+  await applySourceMaps(projectId, parsed);
   const { issueId } = await groupEvent(projectId, parsed);
   const level = explicitSentryLevel.safeParse(parsed.rawPayload.level);
   await db
@@ -243,6 +249,7 @@ async function ingestEventOnce(projectId: string, eventId: string, raw: SentryEv
         : null;
     }
     const parsed = parseSentryEvent(raw);
+    await applySourceMaps(projectId, parsed);
     const { issueId } = await groupEventInTransaction(tx, projectId, parsed);
     const level = explicitSentryLevel.safeParse(raw.level);
     await tx
@@ -258,7 +265,8 @@ export const sentryIngestPlugin = new Elysia({ prefix: "/api" })
     async ({ headers, body, params, request, set }) => {
       const dedicatedProjectId = scopedSentryProject(request);
       const authorizedProjectId =
-        dedicatedProjectId ?? (await authorizeProject(ingestAuthorization(request)));
+        dedicatedProjectId ??
+        (await authorizeProject(ingestAuthorization(request), lookupIngestProject));
       if (!authorizedProjectId) {
         set.status = 401;
         return { error: "Invalid API key" };
@@ -429,7 +437,10 @@ export const sentryIngestPlugin = new Elysia({ prefix: "/api" })
   .post(
     "/:projectId/envelope",
     async ({ params, request, set }) => {
-      const authorizedProjectId = await authorizeProject(ingestAuthorization(request));
+      const authorizedProjectId = await authorizeProject(
+        ingestAuthorization(request),
+        lookupIngestProject,
+      );
       if (!authorizedProjectId) {
         set.status = 401;
         return { error: "Invalid API key" };

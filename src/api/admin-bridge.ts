@@ -23,7 +23,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 import { requireAdminKey } from "../lib/admin-auth.js";
-import { hashApiKey, maskApiKey } from "../lib/auth.js";
+import { generateIngestKey, hashApiKey, maskApiKey } from "../lib/auth.js";
 import { logger } from "../lib/logger.js";
 import { db } from "../store/db.js";
 import { projects } from "../store/schema.js";
@@ -133,6 +133,7 @@ export const adminBridgeRoutes = new Elysia({ prefix: "/api/admin" })
           tenantId: body.tenantId ?? null,
           apiKeyHash: hash,
           keyPrefix: prefix,
+          ingestKey: generateIngestKey(),
           apiRole: body.apiRole ?? "admin",
         })
         .returning(projectPublicSelect());

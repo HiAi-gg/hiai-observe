@@ -1,6 +1,6 @@
 import { db } from "../store/db.js";
 import { projects } from "../store/schema.js";
-import { hashApiKey, lookupProject } from "./auth.js";
+import { generateIngestKey, hashApiKey, lookupProject } from "./auth.js";
 import { logger } from "./logger.js";
 
 /**
@@ -38,6 +38,7 @@ export async function ensureBootstrapProject(
       slug: "default",
       apiKeyHash: hash,
       keyPrefix: prefix,
+      ingestKey: generateIngestKey(),
       apiRole: "admin",
     })
     .returning();

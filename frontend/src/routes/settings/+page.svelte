@@ -3,6 +3,7 @@ import ConfirmDialog from "#lib/adapters/ConfirmDialogAdapter.svelte";
 import {
   type AlertRule,
   createAlert,
+  createIngestKey,
   createProject,
   deleteAlert,
   deleteProject,
@@ -20,7 +21,7 @@ let error = $state<string | null>(null);
 let apiKeyInput = $state(apiKey.current);
 let newAlertName = $state("");
 let newAlertMetric = $state("error_rate");
-let newAlertOperator = $state(">");
+let newAlertOperator = $state<"gt" | "gte" | "lt" | "lte">("gt");
 let newAlertThreshold = $state(10);
 let newAlertDuration = $state(300);
 let newAlertChannel = $state<"telegram" | "discord" | "email">("telegram");
@@ -28,6 +29,8 @@ let newAlertTarget = $state("");
 let newProjectName = $state("");
 let newProjectKey = $state<string | null>(null);
 let rotatedKey = $state<string | null>(null);
+let confirmIngestKey = $state<Project | null>(null);
+let showIngestKey = $state(false);
 let confirmDelete = $state<string | null>(null);
 let confirmDeleteAlert = $state<string | null>(null);
 let showDeleteProject = $state(false);
@@ -55,32 +58,90 @@ function saveApiKey() {
   showToast("API key saved", "success");
 }
 
+type Condition = Parameters<typeof createAlert>[0]["condition"];
+
+/** What a rule watches, with the unit of its threshold and a useful first value. */
+const METRICS: Record<
+  string,
+  { label: string; unit: string; threshold: number; duration?: number; make?: Partial<Condition> }
+> = {
+  error_rate: { label: "Errors per minute", unit: "/min", threshold: 10, duration: 300 },
+  trace_error: { label: "Failed spans", unit: "spans", threshold: 5, duration: 300 },
+  ai_cost: { label: "AI cost", unit: "USD", threshold: 5, duration: 86_400 },
+  token_usage: { label: "AI tokens", unit: "tokens", threshold: 1_000_000, duration: 86_400 },
+  uptime_down: { label: "Failed uptime checks in a row", unit: "checks", threshold: 3 },
+  cpu: {
+    label: "CPU usage",
+    unit: "%",
+    threshold: 90,
+    make: { type: "resource_threshold", resource: "cpu" },
+  },
+  memory: {
+    label: "Memory usage",
+    unit: "%",
+    threshold: 90,
+    make: { type: "resource_threshold", resource: "memory" },
+  },
+  disk: {
+    label: "Disk usage",
+    unit: "%",
+    threshold: 90,
+    make: { type: "resource_threshold", resource: "disk" },
+  },
+};
+const WINDOWS = [
+  [300, "5 min"],
+  [3_600, "1 hour"],
+  [86_400, "24 hours"],
+  [604_800, "7 days"],
+] as const;
+const metric = $derived(METRICS[newAlertMetric]!);
+
+function selectMetric() {
+  newAlertThreshold = metric.threshold;
+  newAlertDuration = metric.duration ?? 300;
+  newAlertOperator = newAlertMetric === "uptime_down" ? "gte" : "gt";
+}
+
+function describeCondition({
+  type,
+  resource,
+  threshold,
+  operator,
+  duration,
+}: AlertRule["condition"]) {
+  const known = METRICS[type === "resource_threshold" ? (resource ?? "cpu") : type];
+  const sign = { gt: ">", lt: "<", eq: "=", gte: "≥", lte: "≤" }[operator] ?? operator;
+  const value = type === "ai_cost" ? `$${threshold}` : `${threshold} ${known?.unit ?? ""}`.trim();
+  const period = known?.duration
+    ? ` in ${WINDOWS.find(([seconds]) => seconds === duration)?.[1] ?? `${Math.round((duration ?? known.duration) / 60)} min`}`
+    : "";
+  return `${known?.label ?? type.replaceAll("_", " ")} ${sign} ${value}${period}`;
+}
+
 async function handleCreateAlert() {
   if (!newAlertName || !newAlertTarget) return;
-  await createAlert({
-    projectId: currentProject.current || "",
-    name: newAlertName,
-    condition: {
-      type: (newAlertMetric || "error_rate") as
-        | "error_rate"
-        | "uptime_down"
-        | "resource_threshold"
-        | "trace_error"
-        | "token_usage"
-        | "recovery"
-        | "cert_expiry",
-      operator: (newAlertOperator === ">" ? "gt" : newAlertOperator === "<" ? "lt" : "gt") as
-        | "gt"
-        | "lt"
-        | "eq"
-        | "gte"
-        | "lte",
-      threshold: newAlertThreshold,
-      duration: newAlertDuration,
-    },
-    channels: [{ type: newAlertChannel, target: newAlertTarget }],
-    cooldownSeconds: 300,
-  });
+  const projectId = currentProject.current || projects[0]?.id;
+  if (!projectId) return;
+  try {
+    await createAlert({
+      projectId,
+      name: newAlertName,
+      condition: {
+        type: newAlertMetric as Condition["type"],
+        operator: newAlertOperator,
+        threshold: newAlertThreshold,
+        ...(metric.duration ? { duration: newAlertDuration } : {}),
+        ...(newAlertMetric === "uptime_down" ? { consecutiveFailures: newAlertThreshold } : {}),
+        ...metric.make,
+      },
+      channels: [{ type: newAlertChannel, target: newAlertTarget }],
+      cooldownSeconds: newAlertDuration >= 86_400 ? 21_600 : 300,
+    });
+  } catch (e) {
+    error = e instanceof Error ? e.message : "Failed to create alert";
+    return;
+  }
   newAlertName = "";
   newAlertTarget = "";
   await loadAlerts();
@@ -137,6 +198,29 @@ async function handleRotateKey(id: string) {
   }
 }
 
+async function handleIngestKey(project: Project) {
+  try {
+    await createIngestKey(project.id);
+    confirmIngestKey = null;
+    await loadProjects();
+    showToast("Ingest key created", "success");
+  } catch (e) {
+    error = e instanceof Error ? e.message : "Failed to create ingest key";
+  }
+}
+
+/** The DSN for Sentry SDKs. The number is required by the SDKs and has no meaning here. */
+const dsn = (key: string) => `${location.protocol}//${key}@${location.host}/1`;
+
+async function copyDsn(key: string) {
+  try {
+    await navigator.clipboard.writeText(dsn(key));
+    showToast("DSN copied", "success");
+  } catch {
+    showToast("Copying is blocked, select the text instead", "error");
+  }
+}
+
 $effect(() => {
   loadProjects();
 });
@@ -165,7 +249,7 @@ $effect(() => {
         type="text"
         bind:value={newProjectName}
         placeholder="New project name..."
-        class="flex-1 rounded-md border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none"
+        class="min-w-0 flex-1 rounded-md border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none"
       />
       <button type="button"
         onclick={handleCreateProject}
@@ -198,7 +282,8 @@ $effect(() => {
     {:else}
       <div class="space-y-2">
         {#each projects as project (project.id)}
-          <div class="flex items-center justify-between rounded-md border border-[var(--border)] p-3">
+          <div class="rounded-md border border-[var(--border)] p-3">
+          <div class="flex items-center justify-between gap-3">
             <div class="min-w-0 flex-1">
               <p class="text-sm font-medium">{project.name}</p>
               <p class="text-xs text-[var(--muted-foreground)]">
@@ -220,6 +305,20 @@ $effect(() => {
               </button>
             </div>
           </div>
+          <div class="mt-2 flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-2 text-xs text-[var(--muted-foreground)]">
+            {#if project.ingestKey}
+              {@const key = project.ingestKey}
+              <span>Sentry DSN</span>
+              <code class="min-w-0 break-all text-[var(--foreground)]">{dsn(key)}</code>
+              <button type="button" onclick={() => copyDsn(key)} class="hover:underline">Copy</button>
+              <button type="button" onclick={() => { confirmIngestKey = project; showIngestKey = true; }} class="hover:underline">Replace</button>
+              <span class="basis-full">Safe in a browser: this key can send data but not read it.</span>
+            {:else}
+              <span>No ingest key. Create one to send errors from a browser.</span>
+              <button type="button" onclick={() => handleIngestKey(project)} class="text-[var(--primary)] hover:underline">Create ingest key</button>
+            {/if}
+          </div>
+          </div>
         {/each}
       </div>
     {/if}
@@ -233,7 +332,7 @@ $effect(() => {
         type="password"
         bind:value={apiKeyInput}
         placeholder="Enter your API key..."
-        class="flex-1 rounded-md border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none"
+        class="min-w-0 flex-1 rounded-md border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none"
       />
       <button type="button"
         onclick={saveApiKey}
@@ -259,25 +358,35 @@ $effect(() => {
         placeholder="Alert name..."
         class="rounded border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-sm focus:border-[var(--primary)] focus:outline-none"
       />
-      <select bind:value={newAlertMetric} class="rounded border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-sm">
-        <option value="error_rate">Error rate</option>
-        <option value="uptime">Uptime %</option>
-        <option value="cpu">CPU usage</option>
-        <option value="memory">Memory usage</option>
+      <select bind:value={newAlertMetric} onchange={selectMetric} aria-label="Metric" class="rounded border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-sm">
+        {#each Object.entries(METRICS) as [value, { label }] (value)}
+          <option {value}>{label}</option>
+        {/each}
       </select>
       <div class="flex items-center gap-2">
-        <select bind:value={newAlertOperator} class="rounded border border-[var(--border)] bg-[var(--card)] px-2 py-1.5 text-sm">
-          <option value=">">&gt;</option>
-          <option value="<">&lt;</option>
-          <option value=">=">&ge;</option>
-          <option value="<=">&le;</option>
+        <select bind:value={newAlertOperator} aria-label="Comparison" class="rounded border border-[var(--border)] bg-[var(--card)] px-2 py-1.5 text-sm">
+          <option value="gt">&gt;</option>
+          <option value="lt">&lt;</option>
+          <option value="gte">&ge;</option>
+          <option value="lte">&le;</option>
         </select>
         <input
           type="number"
           bind:value={newAlertThreshold}
-          class="w-20 rounded border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-sm focus:border-[var(--primary)] focus:outline-none"
+          min="0"
+          step="any"
+          aria-label="Threshold"
+          class="w-24 min-w-0 rounded border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-sm focus:border-[var(--primary)] focus:outline-none"
         />
+        <span class="text-xs text-[var(--muted-foreground)]">{metric.unit}</span>
       </div>
+      {#if metric.duration}
+        <select bind:value={newAlertDuration} aria-label="Time window" class="rounded border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-sm">
+          {#each WINDOWS as [seconds, label] (seconds)}
+            <option value={seconds}>within {label}</option>
+          {/each}
+        </select>
+      {/if}
       <select bind:value={newAlertChannel} class="rounded border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-sm">
         <option value="telegram">Telegram</option>
         <option value="discord">Discord</option>
@@ -310,8 +419,7 @@ $effect(() => {
             <div>
               <p class="text-sm font-medium">{alert.name}</p>
               <p class="text-xs text-[var(--muted-foreground)]">
-                {alert.condition.type.replaceAll("_", " ")} {({ gt: ">", lt: "<", eq: "=", gte: "≥", lte: "≤" } as Record<string, string>)[alert.condition.operator] ?? alert.condition.operator} {alert.condition.threshold}
-                {#if alert.condition.duration}over {Math.round(alert.condition.duration / 60)} min{/if}
+                {describeCondition(alert.condition)}
                 &middot; {alert.channels.map((c) => c.type).join(", ")}
               </p>
             </div>
@@ -413,6 +521,16 @@ $effect(() => {
     </a>
   </section>
 </div>
+
+<ConfirmDialog
+  bind:open={showIngestKey}
+  title="Replace Ingest Key"
+  message="The current key stops working at once. Apps that use it stop sending errors until you update their DSN."
+  confirmLabel="Replace Key"
+  variant="danger"
+  onconfirm={() => { if (confirmIngestKey) handleIngestKey(confirmIngestKey); }}
+  oncancel={() => { confirmIngestKey = null; }}
+/>
 
 <!-- Confirm delete project dialog -->
 <ConfirmDialog

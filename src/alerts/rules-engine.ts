@@ -9,6 +9,7 @@ import { and, count, eq, gte, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 import { castDbRows } from "../lib/db-types.js";
 import { logger } from "../lib/logger.js";
+import { getTokenUsage } from "../mastra/token-aggregator.js";
 import { db } from "../store/db.js";
 import { events, maintenanceWindows, traces } from "../store/schema.js";
 
@@ -20,6 +21,7 @@ export type AlertConditionType =
   | "resource_threshold"
   | "trace_error"
   | "token_usage"
+  | "ai_cost"
   | "recovery"
   | "cert_expiry";
 
@@ -34,6 +36,7 @@ export const AlertConditionSchema = z.object({
     "resource_threshold",
     "trace_error",
     "token_usage",
+    "ai_cost",
     "recovery",
     "cert_expiry",
   ]),
@@ -218,7 +221,7 @@ async function evaluateTraceError(
     .where(
       and(
         eq(traces.projectId, projectId),
-        eq(traces.status, "ERROR"),
+        eq(traces.status, "error"),
         gte(traces.startTime, windowStart),
       ),
     );
@@ -234,30 +237,31 @@ async function evaluateTraceError(
   };
 }
 
-async function evaluateTokenUsage(
+/** Tokens (`token_usage`) or estimated US dollars (`ai_cost`), optionally of one model. */
+async function evaluateAiUsage(
   condition: AlertCondition,
   projectId: string,
 ): Promise<AlertEvaluationResult> {
   const windowStart = new Date(Date.now() - (condition.duration ?? 3600) * 1000);
 
-  // Sum token usage from trace attributes
-  const result = await db.execute(
-    sql`SELECT COALESCE(SUM((attributes->>'usage.total_tokens')::int), 0) as total
-        FROM traces
-        WHERE project_id = ${projectId}
-          AND start_time >= ${windowStart.toISOString()}
-          AND attributes ? 'usage.total_tokens'`,
+  const usage = await getTokenUsage({ projectId, from: windowStart, groupBy: "model" });
+  const matching = condition.model
+    ? usage.filter((entry) => entry.groupKey === condition.model)
+    : usage;
+  const inDollars = condition.type === "ai_cost";
+  const total = matching.reduce(
+    (sum, entry) => sum + (inDollars ? entry.estimatedCostUsd : entry.totalTokens),
+    0,
   );
-
-  const resultRows = castDbRows<{ total: number }>(result);
-  const totalTokens = Number(resultRows[0]?.total ?? 0);
-  const triggered = compare(totalTokens, condition.operator, condition.threshold);
+  const triggered = compare(total, condition.operator, condition.threshold);
 
   return {
     triggered,
-    currentValue: totalTokens,
+    currentValue: inDollars ? Math.round(total * 10_000) / 10_000 : total,
     threshold: condition.threshold,
-    message: `Token usage in window: ${totalTokens} (threshold: ${condition.operator} ${condition.threshold})`,
+    message: inDollars
+      ? `AI cost in window: $${total.toFixed(2)} (threshold: ${condition.operator} $${condition.threshold}, estimated from list prices)`
+      : `Token usage in window: ${total} (threshold: ${condition.operator} ${condition.threshold})`,
   };
 }
 
@@ -366,7 +370,8 @@ export async function checkCondition(
     case "trace_error":
       return evaluateTraceError(condition, projectId);
     case "token_usage":
-      return evaluateTokenUsage(condition, projectId);
+    case "ai_cost":
+      return evaluateAiUsage(condition, projectId);
     case "recovery":
       // Recovery is dispatched manually from the uptime worker
       // (src/monitoring/uptime-worker.ts) when a monitor transitions from

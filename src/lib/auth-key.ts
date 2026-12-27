@@ -1,6 +1,16 @@
 import { isReservedRouteKey } from "./scoped-route-credential.js";
 
 /**
+ * Ingest keys can only send Sentry events and OTLP data, so they are safe in a
+ * browser bundle. Every other route treats them as unknown.
+ */
+export const INGEST_KEY_PREFIX = "hoi_";
+
+export function isIngestKey(key: string): boolean {
+  return key.startsWith(INGEST_KEY_PREFIX);
+}
+
+/**
  * Parse an API key from a raw Authorization header value.
  * Supports: Bearer, Basic (base64 "key:secret"), Sentry DSN, X-API-Key prefix, raw key.
  * Returns { apiKey } on success, null on failure.
@@ -59,6 +69,10 @@ export function hasReservedRouteCredential(request: Request): boolean {
 
 const SENTRY_INGEST_PATH = /^\/api\/[^/]+\/(?:store|envelope)\/?$/;
 
+export function isSentryIngestPath(path: string): boolean {
+  return SENTRY_INGEST_PATH.test(path);
+}
+
 /**
  * Authorization value of a request, including the two places Sentry SDKs put
  * the DSN key: the `X-Sentry-Auth` header and the `sentry_key` query
@@ -70,7 +84,7 @@ export function ingestAuthorization(request: Request): string | undefined {
   if (header) return header;
   if (request.method !== "POST") return undefined;
   const url = new URL(request.url);
-  if (!SENTRY_INGEST_PATH.test(url.pathname)) return undefined;
+  if (!isSentryIngestPath(url.pathname)) return undefined;
   const sentry = request.headers.get("x-sentry-auth");
   if (sentry) return sentry;
   const key = url.searchParams.get("sentry_key");

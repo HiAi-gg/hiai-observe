@@ -1,6 +1,6 @@
 {
   "name": "hiai-observe",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "type": "module",
   "workspaces": [
     "packages/hiai-observe"
@@ -20,9 +20,7 @@
     "format": "biome format --write src/ tests/ packages/",
     "format:check": "biome format src/ tests/ packages/",
     "typecheck": "tsc --noEmit",
-    "seed": "bun run scripts/seed-demo.ts",
-    "seed:extras": "bun run scripts/seed-extras.ts",
-    "reset": "bun run scripts/reset-demo.ts",
+    "demo": "bun run scripts/demo.ts",
     "gen-key": "bun run scripts/generate-api-key.ts",
     "hygiene": "bun run scripts/oss-hygiene-check.ts",
     "docker:prod": "docker compose -f docker-compose.prod.yml up -d",
@@ -31,6 +29,7 @@
   },
   "dependencies": {
     "@elysiajs/cors": "^1.4.3",
+    "@jridgewell/trace-mapping": "^0.3.31",
     "@modelcontextprotocol/sdk": "1.32.3",
     "better-auth": "1.7.32",
     "drizzle-orm": "0.45.4",

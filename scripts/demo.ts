@@ -11,6 +11,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { generateIngestKey, hashApiKey } from "../src/lib/auth.js";
+import { type Config, config } from "../src/lib/config.js";
 import { db } from "../src/store/db.js";
 import { deleteProjectData } from "../src/store/projects.js";
 import {
@@ -386,7 +387,7 @@ async function create() {
     cooldownSeconds: 3_600,
   });
 
-  const url = "http://localhost:8001";
+  const url = resolveDemoUrl(process.argv, config);
   console.log(`
 Demo shop is ready.
 
@@ -401,6 +402,25 @@ Ask your coding agent:
 
 Remove the demo with --remove. Your other projects are not affected.
 `);
+}
+
+export function resolveDemoUrl(
+  argv: readonly string[],
+  cfg: Pick<Config, "PORT" | "BETTER_AUTH_URL">,
+): string {
+  const eqFlag = argv.find((arg) => arg.startsWith("--url="));
+  if (eqFlag) {
+    const value = eqFlag.slice("--url=".length).replace(/\/+$/, "");
+    if (value) return value;
+  }
+  const idx = argv.indexOf("--url");
+  if (idx !== -1 && argv[idx + 1]) {
+    return argv[idx + 1].replace(/\/+$/, "");
+  }
+  if (cfg.BETTER_AUTH_URL !== "http://localhost:8001") {
+    return cfg.BETTER_AUTH_URL.replace(/\/+$/, "");
+  }
+  return `http://localhost:${cfg.PORT}`;
 }
 
 async function main() {
@@ -420,9 +440,11 @@ async function main() {
   if (!remove) await create();
 }
 
-main()
-  .then(() => process.exit(0))
-  .catch((err) => {
-    console.error("Demo failed:", err instanceof Error ? err.message : err);
-    process.exit(1);
-  });
+if (import.meta.main) {
+  main()
+    .then(() => process.exit(0))
+    .catch((err) => {
+      console.error("Demo failed:", err instanceof Error ? err.message : err);
+      process.exit(1);
+    });
+}

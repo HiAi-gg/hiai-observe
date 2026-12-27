@@ -1,7 +1,7 @@
 /**
  * Add a "Demo shop" project with sample data, next to your own projects.
  *
- *   docker compose exec app bun dist/demo.js            create it and print its key
+ *   docker compose exec app bun dist/demo.js [--url URL]  create it and print its key
  *   docker compose exec app bun dist/demo.js --remove   delete it
  *
  * The data tells one story. Release shop@2.4.0 looks up orders without closing
@@ -11,6 +11,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { generateIngestKey, hashApiKey } from "../src/lib/auth.js";
+import { config } from "../src/lib/config.js";
+import { resolveDemoUrl } from "../src/lib/demo-url.js";
 import { db } from "../src/store/db.js";
 import { deleteProjectData } from "../src/store/projects.js";
 import {
@@ -386,7 +388,7 @@ async function create() {
     cooldownSeconds: 3_600,
   });
 
-  const url = "http://localhost:8001";
+  const url = resolveDemoUrl(process.argv.slice(2), config);
   console.log(`
 Demo shop is ready.
 

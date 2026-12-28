@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The alert form in **Settings** offers all ten notification channels, each with a hint for its target.
+- `hiai-observe-agent` reports running containers when it can read the Docker socket. Without it, the agent reports only the host. Access to the socket is close to root access, so grant it only if you want container data.
+- `--url` for the demo command sets the address it prints.
+
+### Fixed
+
+- The demo command printed `localhost:8001` even when another port or a public address was configured. Thanks to [@Harsh-07-Raja](https://github.com/Harsh-07-Raja) ([#23](https://github.com/HiAi-gg/hiai-observe/pull/23)).
+
 ## [0.3.1] - 2026-12-27
 
 Errors now lead somewhere: an issue comes back when the problem does, shows your original source, and links to the trace. You can send events straight from a browser, get an alert when AI cost passes a limit, and try everything with sample data.

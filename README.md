@@ -154,6 +154,12 @@ npx @hiai-gg/hiai-observe dashboard
 npx @hiai-gg/hiai-observe ai-cost --group-by model --json
 ```
 
+**Agent not seeing a Skill or an MCP server?** Check its setup on your machine. This needs no server and sends nothing:
+
+```bash
+npx @hiai-gg/hiai-observe doctor
+```
+
 ## What you get
 
 | Module | What it does | Similar to |
@@ -220,6 +226,7 @@ Observe has no evaluations, session replay, user roles or custom dashboards.
 | | |
 |---|---|
 | [Integration guide](docs/integration.md) | SDKs, OpenTelemetry, MCP, plugins, CLI |
+| [Agent Health](docs/agent-health.md) | Check Skills, MCP settings and plugins of Codex and Claude Code |
 | [Configuration](docs/configuration.md) | Every environment variable |
 | [Production](docs/production.md) | TLS, security, backups, updates |
 | [API reference](docs/api.md) | REST and WebSocket; the OpenAPI spec is at `/api/openapi.json` |

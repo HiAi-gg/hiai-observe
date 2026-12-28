@@ -396,6 +396,8 @@ Commands:
   infra                  Host resources, containers, and GPU stats
   alerts [opts]          Alert rules and recent history
   health                 Quick connectivity check
+  doctor [opts]          Check Skills, MCP settings and plugins on this machine
+                         (needs no server, see hiai-observe doctor --help)
   sourcemaps upload <folder> --release <release>
                          Upload source maps, so that stack traces show your sources
 
@@ -444,6 +446,12 @@ Examples:
 
 async function main(): Promise<void> {
   const name = argv[0];
+  // It works without a server and a key, and has its own exit codes.
+  if (name === "doctor") {
+    const { runDoctor } = await import("./doctor/index.js");
+    process.exitCode = await runDoctor(process.argv.slice(3));
+    return;
+  }
   if (!name || name === "--help" || name === "-h") {
     console.log(HELP);
     return;

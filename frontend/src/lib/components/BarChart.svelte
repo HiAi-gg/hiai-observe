@@ -58,7 +58,7 @@ const totalHeight = $derived(data.length * (barHeight + gap));
         rx={4}
         fill={item.color}
         opacity="0.85"
-        class:animate-bar={mounted && !prefersReduced}
+        class={{ "animate-bar": mounted && !prefersReduced }}
       />
 
       <text

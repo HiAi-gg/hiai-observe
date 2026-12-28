@@ -1,5 +1,11 @@
 <script lang="ts">
-import { getNotificationChannels, testAllAlerts, updateNotificationConfig } from "#lib/api.js";
+import {
+  getNotificationChannels,
+  getNotificationConfigs,
+  testAllAlerts,
+  updateNotificationConfig,
+} from "#lib/api.js";
+import { notificationFields, notificationInputType } from "#lib/notification-fields.js";
 import { currentProject } from "#lib/stores.svelte.js";
 
 let channels = $state<
@@ -16,35 +22,37 @@ let loading = $state(true);
 let testing = $state(false);
 let testResult = $state<{ message: string; success: boolean } | null>(null);
 
-// Config form state
-let telegramBotToken = $state("");
-let telegramChatId = $state("");
-let discordWebhookUrl = $state("");
-let smtpHost = $state("");
-let smtpPort = $state("587");
-let smtpUser = $state("");
-let smtpPass = $state("");
-let smtpFrom = $state("");
-let saving = $state(false);
-let saveResult = $state<{ message: string; success: boolean } | null>(null);
+let saving = $state("");
+let saved = $state<string[]>([]);
+let saveResult = $state<{ message: string; success: boolean; channel?: string } | null>(null);
+let request = 0;
 
-async function loadChannels() {
+async function loadChannels(projectId: string) {
+  const version = ++request;
+  loading = true;
+  saved = [];
   try {
-    loading = true;
-    const result = await getNotificationChannels();
+    const [result, configured] = await Promise.all([
+      getNotificationChannels(),
+      projectId ? getNotificationConfigs(projectId) : Promise.resolve({ notifications: [] }),
+    ]);
+    if (version !== request) return;
     channels = result.channels;
-  } catch (e) {
-    saveResult = {
-      message: e instanceof Error ? e.message : "Failed to load channels",
-      success: false,
-    };
+    saved = configured.notifications
+      .filter((c) => c.projectId === projectId && c.enabled && c.configured)
+      .map((c) => c.channel);
+  } catch {
+    if (version !== request) return;
+    channels = [];
+    saveResult = { message: "Failed to load notification settings", success: false };
   } finally {
-    loading = false;
+    if (version === request) loading = false;
   }
 }
 
 $effect(() => {
-  loadChannels();
+  saveResult = null;
+  void loadChannels(currentProject.current);
 });
 
 async function handleTestAll() {
@@ -60,68 +68,27 @@ async function handleTestAll() {
   }
 }
 
-async function handleSaveConfig() {
-  saving = true;
+async function save(form: HTMLFormElement, channel: (typeof channels)[number], projectId: string) {
+  if (saving || !projectId || currentProject.current !== projectId) return;
+  saving = channel.type;
   saveResult = null;
   try {
-    const projectId = currentProject.current;
-    if (!projectId) {
-      saveResult = { message: "Select a project first", success: false };
-      return;
-    }
-    const saves: Promise<unknown>[] = [];
-    if (telegramBotToken || telegramChatId) {
-      saves.push(
-        updateNotificationConfig("telegram", {
-          projectId,
-          config: { botToken: telegramBotToken, chatId: telegramChatId },
-          enabled: true,
-        }),
-      );
-    }
-    if (discordWebhookUrl) {
-      saves.push(
-        updateNotificationConfig("discord", {
-          projectId,
-          config: { webhookUrl: discordWebhookUrl },
-          enabled: true,
-        }),
-      );
-    }
-    if (smtpHost) {
-      saves.push(
-        updateNotificationConfig("email", {
-          projectId,
-          config: {
-            host: smtpHost,
-            port: smtpPort,
-            user: smtpUser,
-            pass: smtpPass,
-            from: smtpFrom,
-          },
-          enabled: true,
-        }),
-      );
-    }
-    if (saves.length === 0) {
-      saveResult = { message: "Nothing to save", success: false };
-      return;
-    }
-    await Promise.all(saves);
-    saveResult = { message: "Configuration saved", success: true };
-    await loadChannels();
-  } catch (e) {
-    saveResult = {
-      message: e instanceof Error ? e.message : "Failed to save configuration",
-      success: false,
-    };
+    const config = notificationFields(channel.configFields, new FormData(form));
+    await updateNotificationConfig(channel.type, { projectId, config, enabled: true });
+    if (projectId !== currentProject.current || !form.isConnected) return;
+    form.reset();
+    saved = [...saved, channel.type];
+    saveResult = { message: channel.name + " saved", success: true, channel: channel.type };
+  } catch {
+    if (projectId === currentProject.current && form.isConnected)
+      saveResult = {
+        message: "Could not save " + channel.name,
+        success: false,
+        channel: channel.type,
+      };
   } finally {
-    saving = false;
+    saving = "";
   }
-}
-
-function isChannelConfigured(type: string): boolean {
-  return channels.find((c) => c.type === type)?.configured ?? false;
 }
 </script>
 
@@ -139,154 +106,64 @@ function isChannelConfigured(type: string): boolean {
     </a>
   </div>
 
-  <!-- Channel Status Overview -->
-  <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-    {#each channels as channel (channel.type)}
-      <div class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4">
-        <div class="flex items-center justify-between">
-          <h3 class="text-sm font-semibold text-[var(--foreground)]">{channel.name}</h3>
-          <span
-            class="h-2.5 w-2.5 rounded-full {channel.configured ? 'bg-[var(--success)]' : 'bg-[var(--muted-foreground)]'}"
-            title={channel.configured ? "Configured" : "Not configured"}
-          ></span>
-        </div>
-        <p class="mt-1 text-xs text-[var(--muted-foreground)]">{channel.description}</p>
+  {#if loading}
+    <p role="status">Loading channels…</p>
+  {:else if saveResult && !saveResult.channel}
+    <p role="alert">{saveResult.message}</p>
+  {:else}
+    {#if !currentProject.current}
+      <p class="text-sm text-[var(--muted-foreground)]">Select a project to configure notifications.</p>
+    {/if}
+    {#key currentProject.current}
+      {const projectId = $derived(currentProject.current)}
+      <div class="grid items-start gap-4 lg:grid-cols-2">
+        {#each channels as channel (channel.type)}
+          <form
+            class="min-w-0 space-y-3 rounded-lg border border-[var(--border)] bg-[var(--card)] p-4"
+            aria-label={channel.name}
+            autocomplete="off"
+            onsubmit={(e) => { e.preventDefault(); void save(e.currentTarget, channel, projectId); }}
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h2 class="font-semibold">{channel.name}</h2>
+              <span class="text-xs text-[var(--muted-foreground)]">
+                {saved.includes(channel.type) ? "Project configured" : channel.configured ? "Server configured" : "Not configured"}
+              </span>
+            </div>
+            <p class="text-sm text-[var(--muted-foreground)]">{channel.description}</p>
+            <fieldset disabled={!projectId || saving === channel.type} class="min-w-0 space-y-3">
+              {#each channel.configFields as field (field.key)}
+                {const kind = $derived(notificationInputType(field.key))}
+                <label class="block text-sm">
+                  {field.label}{field.required ? "" : " (optional)"}
+                  <input
+                    type={kind} name={field.key} required={field.required}
+                    autocomplete={kind === "password" ? "new-password" : "off"}
+                    value={field.key === "port" ? "587" : ""}
+                    min={kind === "number" ? 1 : undefined}
+                    max={kind === "number" ? 65535 : undefined}
+                    class="mt-1 block w-full min-w-0 rounded-md border border-[var(--border)] bg-[var(--background)] px-3 py-2"
+                  />
+                </label>
+              {/each}
+              {#if saved.includes(channel.type)}
+                <p class="text-xs text-[var(--muted-foreground)]">Saving replaces all fields for this channel.</p>
+              {/if}
+              <button type="submit" disabled={!!saving}
+                class="rounded-md bg-[var(--primary)] px-4 py-2 text-sm font-medium text-[var(--primary-foreground)] disabled:opacity-50">
+                {saving === channel.type ? "Saving…" : "Save " + channel.name}
+              </button>
+            </fieldset>
+            {#if saveResult?.channel === channel.type}
+              <p role="status" class="text-sm">{saveResult.message}</p>
+            {/if}
+          </form>
+        {/each}
       </div>
-    {/each}
-  </div>
+    {/key}
+  {/if}
 
-  <!-- Telegram Configuration -->
-  <section class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4">
-    <div class="mb-3 flex items-center gap-2">
-      <span class="text-lg">Telegram</span>
-      {#if isChannelConfigured("telegram")}
-        <span class="rounded-full bg-[var(--success)]/20 px-2 py-0.5 text-xs text-[var(--success)]">Connected</span>
-      {:else}
-        <span class="rounded-full bg-[var(--muted-foreground)]/20 px-2 py-0.5 text-xs text-[var(--muted-foreground)]">Not configured</span>
-      {/if}
-    </div>
-    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-      <div>
-        <label for="tg-token" class="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">Bot Token</label>
-        <input
-          id="tg-token"
-          type="password"
-          bind:value={telegramBotToken}
-          placeholder="123456:ABC-DEF..."
-          class="w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none"
-        />
-        <p class="mt-1 text-xs text-[var(--muted-foreground)]">Get from @BotFather</p>
-      </div>
-      <div>
-        <label for="tg-chat" class="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">Chat ID</label>
-        <input
-          id="tg-chat"
-          type="text"
-          bind:value={telegramChatId}
-          placeholder="-1001234567890"
-          class="w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none"
-        />
-        <p class="mt-1 text-xs text-[var(--muted-foreground)]">Use @userinfobot or @getmyid_bot</p>
-      </div>
-    </div>
-  </section>
-
-  <!-- Discord Configuration -->
-  <section class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4">
-    <div class="mb-3 flex items-center gap-2">
-      <span class="text-lg">Discord</span>
-      {#if isChannelConfigured("discord")}
-        <span class="rounded-full bg-[var(--success)]/20 px-2 py-0.5 text-xs text-[var(--success)]">Connected</span>
-      {:else}
-        <span class="rounded-full bg-[var(--muted-foreground)]/20 px-2 py-0.5 text-xs text-[var(--muted-foreground)]">Not configured</span>
-      {/if}
-    </div>
-    <div>
-      <label for="dc-webhook" class="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">Webhook URL</label>
-      <input
-        id="dc-webhook"
-        type="url"
-        bind:value={discordWebhookUrl}
-        placeholder="https://discord.com/api/webhooks/..."
-        class="w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none"
-      />
-      <p class="mt-1 text-xs text-[var(--muted-foreground)]">Server Settings &gt; Integrations &gt; Webhooks</p>
-    </div>
-  </section>
-
-  <!-- Email (SMTP) Configuration -->
-  <section class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4">
-    <div class="mb-3 flex items-center gap-2">
-      <span class="text-lg">Email (SMTP)</span>
-      {#if isChannelConfigured("email")}
-        <span class="rounded-full bg-[var(--success)]/20 px-2 py-0.5 text-xs text-[var(--success)]">Connected</span>
-      {:else}
-        <span class="rounded-full bg-[var(--muted-foreground)]/20 px-2 py-0.5 text-xs text-[var(--muted-foreground)]">Not configured</span>
-      {/if}
-    </div>
-    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      <div>
-        <label for="smtp-host" class="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">SMTP Host</label>
-        <input
-          id="smtp-host"
-          type="text"
-          bind:value={smtpHost}
-          placeholder="smtp.gmail.com"
-          class="w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none"
-        />
-      </div>
-      <div>
-        <label for="smtp-port" class="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">Port</label>
-        <input
-          id="smtp-port"
-          type="number"
-          bind:value={smtpPort}
-          placeholder="587"
-          class="w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none"
-        />
-      </div>
-      <div>
-        <label for="smtp-from" class="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">From Address</label>
-        <input
-          id="smtp-from"
-          type="email"
-          bind:value={smtpFrom}
-          placeholder="alerts@example.com"
-          class="w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none"
-        />
-      </div>
-      <div>
-        <label for="smtp-user" class="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">Username (optional)</label>
-        <input
-          id="smtp-user"
-          type="text"
-          bind:value={smtpUser}
-          placeholder="user@example.com"
-          class="w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none"
-        />
-      </div>
-      <div>
-        <label for="smtp-pass" class="mb-1 block text-xs font-medium text-[var(--muted-foreground)]">Password (optional)</label>
-        <input
-          id="smtp-pass"
-          type="password"
-          bind:value={smtpPass}
-          placeholder="App password"
-          class="w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none"
-        />
-      </div>
-    </div>
-  </section>
-
-  <!-- Action Buttons -->
   <div class="flex items-center gap-3">
-    <button type="button"
-      onclick={handleSaveConfig}
-      disabled={saving}
-      class="rounded-md bg-[var(--primary)] px-4 py-2 text-sm font-medium text-[var(--primary-foreground)] hover:bg-[var(--primary-hover)] disabled:opacity-50"
-    >
-      {saving ? "Saving..." : "Save Configuration"}
-    </button>
     <button type="button"
       onclick={handleTestAll}
       disabled={testing}
@@ -295,15 +172,6 @@ function isChannelConfigured(type: string): boolean {
       {testing ? "Sending..." : "Send Test Notification"}
     </button>
   </div>
-
-  <!-- Result Messages -->
-  {#if saveResult}
-    <div
-      class="rounded-md p-3 text-sm {saveResult.success ? 'bg-[var(--success)]/10 text-[var(--success)]' : 'bg-[var(--destructive)]/10 text-[var(--destructive)]'}"
-    >
-      {saveResult.message}
-    </div>
-  {/if}
 
   {#if testResult}
     <div

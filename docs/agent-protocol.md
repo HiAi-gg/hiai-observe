@@ -7,7 +7,7 @@
 | `hostId` | Your name for the host. Stored as `<projectId>:<hostId>`, so projects cannot overwrite each other |
 | `hostStats` | `cpu` (%), `memory` and `memoryTotal` (MB), `disk` and `diskTotal` (GB), `load` (three numbers), `network` (`rx`, `tx` bytes), `cores` (% per core) |
 | `containers` | Optional container snapshots |
-| `gpu` | Optional GPU snapshots |
+| `gpu` | Optional array of NVIDIA snapshots. Each has `gpuIndex`, `utilizationPercent`, `memoryUsedMb`, `memoryTotalMb` and `temperatureC` (null if unavailable). The host agent skips GPU reporting if `nvidia-smi` fails or exceeds 800 ms. |
 | `hostInfo` | Optional OS, kernel, CPU model, architecture, uptime |
 
 `memoryTotal`, `diskTotal` and `cores` are optional, but the dashboard needs the totals to show percentages. The limit is 60 reports per minute per host. [api.md](api.md#agent-ingest-b13b) has a full example.

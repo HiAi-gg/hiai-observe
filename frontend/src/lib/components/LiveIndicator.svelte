@@ -5,15 +5,13 @@ let { connected = false }: { connected: boolean } = $props();
 <span class="inline-flex items-center gap-1.5">
   <span class="relative inline-block h-2 w-2">
     <span
-      class="absolute inset-0 rounded-full"
-      class:bg-[var(--success)]={connected}
-      class:bg-[var(--destructive)]={!connected}
+      class={["absolute inset-0 rounded-full", { "bg-[var(--success)]": connected, "bg-[var(--destructive)]": !connected }]}
     ></span>
     {#if connected}
       <span class="live-ping absolute inset-0 rounded-full bg-[var(--success)] opacity-75"></span>
     {/if}
   </span>
-  <span class="text-xs" class:text-[var(--success)]={connected} class:text-[var(--destructive)]={!connected}>
+  <span class={["text-xs", { "text-[var(--success)]": connected, "text-[var(--destructive)]": !connected }]}>
     {connected ? "Live" : "Offline"}
   </span>
 </span>

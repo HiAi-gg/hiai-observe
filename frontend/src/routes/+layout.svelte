@@ -346,9 +346,7 @@ $effect(() => {
 
     <!-- Sidebar -->
     <aside
-      class="hidden flex-col border-r border-[var(--border)] bg-[var(--card)] transition-all duration-200 md:flex"
-      class:w-64={sidebarOpen.current}
-      class:w-16={!sidebarOpen.current}
+      class={["hidden flex-col border-r border-[var(--border)] bg-[var(--card)] transition-all duration-200 md:flex", { "w-64": sidebarOpen.current, "w-16": !sidebarOpen.current }]}
     >
     <!-- Logo -->
     <div class="flex h-14 items-center justify-between border-b border-[var(--border)] px-4">

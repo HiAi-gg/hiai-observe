@@ -334,8 +334,7 @@ async function handleDelete(id: string) {
                 type="text"
                 bind:value={pattern}
                 placeholder="e.g. Minified React error #\d+"
-                class="w-full font-mono text-sm rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-[var(--foreground)] focus:border-[var(--primary)] focus:outline-none"
-                class:border-destructive={regexError}
+                class={["w-full font-mono text-sm rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-[var(--foreground)] focus:border-[var(--primary)] focus:outline-none", { "border-destructive": regexError }]}
               />
               {#if regexError}
                 <p class="text-xs text-destructive font-medium mt-1">{regexError}</p>

@@ -26,6 +26,29 @@ describe("GET /api/notifications", () => {
     queue = [];
   });
 
+  it.each(["userKey", "routingKey", "url"])(
+    "redacts %s when listing project settings",
+    async (key) => {
+      const value = "sensitive-test-value";
+      queue = [
+        [
+          {
+            id: "n1",
+            projectId: "p1",
+            channel: "webhook",
+            config: { [key]: value },
+            enabled: true,
+          },
+        ],
+      ];
+      const res = await notificationsRoutes.handle(
+        new Request("http://localhost/api/notifications"),
+      );
+      expect(res.status).toBe(200);
+      expect((await res.json()).notifications[0].config[key]).toContain("••••");
+    },
+  );
+
   it("returns masked notification configs", async () => {
     queue = [
       [

@@ -65,7 +65,7 @@ const slices = $derived(
           opacity={mounted || prefersReduced ? 0.85 : 0}
           stroke="var(--background)"
           stroke-width="2"
-          class:animate-slice={mounted && !prefersReduced}
+          class={{ "animate-slice": mounted && !prefersReduced }}
           style="animation-delay: {i * 80}ms"
         >
           <title>{slice.label}: {slice.percent}%</title>

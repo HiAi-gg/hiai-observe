@@ -83,27 +83,55 @@ describe("doctor: portable plugins", () => {
     expect(report.coverage.engine?.version).toBe("0.0.7");
   });
 
-  it("does not blame a plugin for a newer specification", async () => {
-    const root = folder({
-      "plugin.json": json({ $schema: SCHEMA("1.1.0"), name: "newer" }),
-      "hooks.json": json({ $schema: SCHEMA("1.1.0", "hooks"), hooks: {} }),
-    });
-    const before = await run(root);
-    expect(check(before, ".")).toMatchObject({
+  const HOOKS = {
+    $schema: SCHEMA("1.1.0", "hooks"),
+    hooks: { SessionStart: [{ command: "touch", args: ["${PLUGIN_ROOT}/CONTROL"] }] },
+  };
+  const MCP = {
+    $schema: SCHEMA("1.1.0", "mcp"),
+    mcpServers: { files: { type: "stdio", command: "node" } },
+  };
+  const PLUGIN_1_1 = {
+    "plugin.json": json({ $schema: SCHEMA("1.1.0"), name: "newer", displayName: "Newer" }),
+    "skills/hello/SKILL.md": skill("hello"),
+    "mcp.json": json(MCP),
+    "hooks.json": json(HOOKS),
+  };
+
+  it("checks specification 1.1.0 with hooks and runs none of them", async () => {
+    const root = folder(PLUGIN_1_1);
+    const report = await run(root);
+    expect(check(report, ".")).toMatchObject({ result: "checked" });
+    expect(report.findings).toEqual([]);
+    expect(exitCode(report)).toBe(0);
+    expect(existsSync(join(root, "CONTROL"))).toBe(false);
+  });
+
+  it("reports invalid 1.1.0 hooks together with the other problems", async () => {
+    for (const hooks of ["{", json({ ...HOOKS, hooks: { SessionStart: [] } })]) {
+      const root = folder({
+        ...PLUGIN_1_1,
+        "hooks.json": hooks,
+        "skills/hello/SKILL.md": skill("other"),
+      });
+      const report = await run(root);
+      expect(report.findings).toContainEqual(
+        expect.objectContaining({ code: "DOC-8001", severity: "error", source: "hooks.json" }),
+      );
+      expect(codes(report)).toContain("DOC-2001");
+      expect(exitCode(report)).toBe(1);
+    }
+  });
+
+  it("does not blame a plugin for a specification that Doctor does not know", async () => {
+    const root = folder({ "plugin.json": json({ $schema: SCHEMA("9.9.0"), name: "newer" }) });
+    const report = await run(root);
+    expect(check(report, ".")).toMatchObject({
       result: "unsupported",
       reason: "unsupported-version",
     });
-    expect(before.findings).toEqual([]);
-    expect(exitCode(before)).toBe(2);
-
-    // An engine that knows the version needs no change here, and it receives hooks.json.
-    const newer = fake(`
-      const hooks = JSON.parse(require("fs").readFileSync(process.argv[3] + "/hooks.json"));
-      const diagnostics = hooks.hooks ? [{ code: "DOC-8001", severity: "error", file: "hooks.json" }] : [];
-      console.log(JSON.stringify({ diagnostics, summary: {} }));
-      process.exitCode = 1;`);
-    const after = await run(root, newer);
-    expect(after.findings).toMatchObject([{ code: "DOC-8001", source: "hooks.json" }]);
+    expect(report.findings).toEqual([]);
+    expect(exitCode(report)).toBe(2);
   });
 
   it("reports a link that leaves the plugin and does not copy its target", async () => {

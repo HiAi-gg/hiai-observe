@@ -1,6 +1,7 @@
 export function notificationInputType(key: string) {
   if (key === "port") return "number";
   if (key === "server") return "url";
+  if (key === "to") return "email";
   return ["host", "user", "from", "chatId"].includes(key) ? "text" : "password";
 }
 

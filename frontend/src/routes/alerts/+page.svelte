@@ -299,9 +299,11 @@ async function handleDelete() {
                       <span class="text-[var(--destructive)] font-bold">*</span>
                     {/if}
                   </label>
-                  <span class="text-[10px] font-mono text-[var(--muted-foreground)]">
-                    env: {field.envVar}
-                  </span>
+                  {#if field.envVar}
+                    <span class="text-[10px] font-mono text-[var(--muted-foreground)]">
+                      env: {field.envVar}
+                    </span>
+                  {/if}
                 </div>
                 {#if field.key.toLowerCase().includes("token") || field.key.toLowerCase().includes("key") || field.key.toLowerCase().includes("pass") || field.key.toLowerCase().includes("webhookurl")}
                   <input
@@ -314,9 +316,9 @@ async function handleDelete() {
                 {:else}
                   <input
                     id="field-{field.key}"
-                    type="text"
+                    type={field.key === "to" ? "email" : "text"}
                     bind:value={configValues[field.key]}
-                    placeholder={field.envVar}
+                    placeholder={field.envVar || "name@example.com"}
                     class="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm text-[var(--foreground)] focus:border-[var(--primary)] focus:outline-none"
                   />
                 {/if}

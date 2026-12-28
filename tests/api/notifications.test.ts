@@ -70,3 +70,20 @@ describe("GET /api/notifications", () => {
     expect(String(body.notifications[0].config.botToken)).not.toBe("1234567890abcdef");
   });
 });
+
+describe("PUT /api/notifications/email", () => {
+  it.each(["not-an-address", "oncall@example.com "])(
+    "rejects the default recipient %j",
+    async (to) => {
+      const res = await notificationsRoutes.handle(
+        new Request("http://localhost/api/notifications/email", {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ projectId: "p1", config: { host: "smtp.example.com", to } }),
+        }),
+      );
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toContain("email address");
+    },
+  );
+});

@@ -138,7 +138,7 @@ const totalPages = $derived(Math.ceil(total / limit));
   {:else}
     <div class="space-y-2">
       {#each entries as entry (entry.id)}
-        {@const status = statusDot(entry)}
+        {const status = $derived(statusDot(entry))}
         <div class="rounded-lg border border-[var(--border)] bg-[var(--card)]">
           <button type="button"
             onclick={() => toggleExpand(entry.id)}

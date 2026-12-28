@@ -470,7 +470,7 @@ function formatBucketLabel(time: string): string {
       </div>
       <div class="flex items-end gap-px" style="height: 48px;">
         {#each volumeData as bucket (bucket.time)}
-          {@const pct = Math.max(2, (bucket.count / volumeMaxCount()) * 100)}
+          {const pct = $derived(Math.max(2, (bucket.count / volumeMaxCount()) * 100))}
           <button type="button"
             onclick={() => jumpToTime(bucket.time)}
             title="{formatBucketLabel(bucket.time)}: {bucket.count} logs"
@@ -715,9 +715,9 @@ function formatBucketLabel(time: string): string {
       <table class="w-full">
         <tbody>
           {#each logs as log (log.id)}
-            {@const isJsonMsg = isJson(stripAnsi(log.message))}
-            {@const isStack = isStackTrace(stripAnsi(log.message))}
-            {@const trace = logTraceReference(log)}
+            {const isJsonMsg = $derived(isJson(stripAnsi(log.message)))}
+            {const isStack = $derived(isStackTrace(stripAnsi(log.message)))}
+            {const trace = $derived(logTraceReference(log))}
             <tr class="border-b border-[var(--border)] {levelBg(log.level)} align-top">
               <td class="whitespace-nowrap px-3 py-1 text-[var(--muted-foreground)]">
                 {new Date(log.timestamp).toLocaleTimeString()}
@@ -730,7 +730,7 @@ function formatBucketLabel(time: string): string {
               </td>
               <td class="px-3 py-1 text-[var(--foreground)] break-all">
                 {#if isJsonMsg}
-                  {@const plainMsg = stripAnsi(log.message)}
+                  {const plainMsg = $derived(stripAnsi(log.message))}
                   <button type="button"
                     onclick={() => toggleJson(log.id)}
                     class="inline-flex items-center gap-1 text-[var(--primary)] hover:underline"
@@ -744,8 +744,8 @@ function formatBucketLabel(time: string): string {
                     <span class="text-[var(--muted-foreground)]">{plainMsg.slice(0, 120)}{plainMsg.length > 120 ? "..." : ""}</span>
                   {/if}
                 {:else if isStack}
-                  {@const plainMsg = stripAnsi(log.message)}
-                  {@const lines = plainMsg.split("\n")}
+                  {const plainMsg = $derived(stripAnsi(log.message))}
+                  {const lines = $derived(plainMsg.split("\n"))}
                   <button type="button"
                     onclick={() => toggleStack(log.id)}
                     class="inline-flex items-center gap-1 text-[var(--warning)] hover:underline"

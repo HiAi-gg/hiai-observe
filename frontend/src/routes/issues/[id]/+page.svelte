@@ -370,8 +370,8 @@ const sparklinePath = $derived.by(() => {
         <svg width="200" height="40" class="mt-2 w-full" viewBox="0 0 200 40" preserveAspectRatio="none">
           <path d={sparklinePath} fill="none" stroke="var(--destructive)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
           {#each occurrenceData as point, i}
-            {@const x = 4 + (i / (occurrenceData.length - 1)) * 192}
-            {@const y = 40 - 4 - ((point.value / Math.max(...occurrenceData.map(d => d.value), 1)) * 32)}
+            {const x = $derived(4 + (i / (occurrenceData.length - 1)) * 192)}
+            {const y = $derived(40 - 4 - ((point.value / Math.max(...occurrenceData.map(d => d.value), 1)) * 32))}
             <circle cx={x} cy={y} r="2" fill="var(--destructive)" />
           {/each}
         </svg>

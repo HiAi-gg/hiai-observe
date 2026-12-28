@@ -151,7 +151,7 @@ function getStorageForTable(tableName: string): StorageTable | undefined {
           </thead>
           <tbody>
             {#each storageTables as table (table.tableName)}
-              {@const pct = totalBytes > 0 ? (table.sizeBytes / totalBytes * 100) : 0}
+              {const pct = $derived(totalBytes > 0 ? (table.sizeBytes / totalBytes * 100) : 0)}
               <tr class="border-b border-[var(--border)]/50">
                 <td class="py-2.5 font-mono text-xs text-[var(--foreground)]">{table.tableName}</td>
                 <td class="py-2.5 text-right text-[var(--muted-foreground)]">{table.sizeHuman}</td>
@@ -184,7 +184,7 @@ function getStorageForTable(tableName: string): StorageTable | undefined {
       </p>
       <div class="space-y-2">
         {#each retentionTables as table (table.tableName)}
-          {@const storage = getStorageForTable(table.tableName)}
+          {const storage = $derived(getStorageForTable(table.tableName))}
           <div class="flex items-center justify-between rounded-md border border-[var(--border)] p-3">
             <div class="min-w-0 flex-1">
               <p class="font-mono text-sm font-medium text-[var(--foreground)]">{table.tableName}</p>

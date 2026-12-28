@@ -862,7 +862,7 @@ export interface AlertRule {
     /** Window in seconds. */
     duration?: number;
   };
-  channels: { type: "telegram" | "discord" | "email"; target: string }[];
+  channels: { type: import("./alert-channels").AlertChannel; target: string }[];
   isActive: boolean;
   cooldownSeconds: number;
   lastTriggered?: string | null;

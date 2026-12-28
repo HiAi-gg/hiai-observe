@@ -219,7 +219,7 @@ function toggleExpand(id: string) {
   {:else}
     <div class="space-y-2">
       {#each releases as release (release.id)}
-        {@const health = healthMap[release.id]}
+        {const health = $derived(healthMap[release.id])}
         <div class="rounded-xl border border-[var(--border)] bg-[var(--card)] overflow-hidden">
           <!-- Release row -->
           <button type="button"

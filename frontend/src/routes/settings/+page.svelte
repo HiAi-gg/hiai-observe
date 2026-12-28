@@ -1,5 +1,6 @@
 <script lang="ts">
 import ConfirmDialog from "#lib/adapters/ConfirmDialogAdapter.svelte";
+import { type AlertChannel, alertChannels, targetHint } from "#lib/alert-channels.js";
 import {
   type AlertRule,
   createAlert,
@@ -24,7 +25,7 @@ let newAlertMetric = $state("error_rate");
 let newAlertOperator = $state<"gt" | "gte" | "lt" | "lte">("gt");
 let newAlertThreshold = $state(10);
 let newAlertDuration = $state(300);
-let newAlertChannel = $state<"telegram" | "discord" | "email">("telegram");
+let newAlertChannel = $state<AlertChannel>("telegram");
 let newAlertTarget = $state("");
 let newProjectName = $state("");
 let newProjectKey = $state<string | null>(null);
@@ -307,7 +308,7 @@ $effect(() => {
           </div>
           <div class="mt-2 flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-2 text-xs text-[var(--muted-foreground)]">
             {#if project.ingestKey}
-              {@const key = project.ingestKey}
+              {const key = $derived(project.ingestKey)}
               <span>Sentry DSN</span>
               <code class="min-w-0 break-all text-[var(--foreground)]">{dsn(key)}</code>
               <button type="button" onclick={() => copyDsn(key)} class="hover:underline">Copy</button>
@@ -387,15 +388,16 @@ $effect(() => {
           {/each}
         </select>
       {/if}
-      <select bind:value={newAlertChannel} class="rounded border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-sm">
-        <option value="telegram">Telegram</option>
-        <option value="discord">Discord</option>
-        <option value="email">Email</option>
+      <select aria-label="Notification channel" bind:value={newAlertChannel} onchange={() => { newAlertTarget = ""; }} class="rounded border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-sm">
+        {#each alertChannels as [id, label] (id)}
+          <option value={id}>{label}</option>
+        {/each}
       </select>
       <input
         type="text"
         bind:value={newAlertTarget}
-        placeholder="Target (chat ID / webhook / email)..."
+        aria-label={targetHint(newAlertChannel)}
+        placeholder={targetHint(newAlertChannel)}
         class="rounded border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-sm focus:border-[var(--primary)] focus:outline-none sm:col-span-2 lg:col-span-3"
       />
       <button type="button"

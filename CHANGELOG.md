@@ -7,15 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-28
+
+A small release: every notification channel can now be set up in the dashboard, and the host agent reports containers and NVIDIA GPUs.
+
+### Upgrade
+
+- `git pull && docker compose pull && docker compose up -d`. There is no database migration.
+- **If the user that runs `hiai-observe-agent` can read the Docker socket, the agent now sends the names and resource use of running containers.** Access to the socket is close to root access, so grant it only if you want container data.
+
 ### Added
 
-- The alert form in **Settings** offers all ten notification channels, each with a hint for its target.
-- `hiai-observe-agent` reports running containers when it can read the Docker socket. Without it, the agent reports only the host. Access to the socket is close to root access, so grant it only if you want container data.
+- **Settings → Notifications** has a form for each of the ten channels. Each one is saved separately, and tokens stay hidden.
+- The alert form in **Settings** offers all ten channels, with a hint for the target.
+- `hiai-observe-agent` reports running containers and NVIDIA GPUs. A host without Docker or `nvidia-smi` reports as before.
 - `--url` for the demo command sets the address it prints.
 
 ### Fixed
 
 - The demo command printed `localhost:8001` even when another port or a public address was configured. Thanks to [@Harsh-07-Raja](https://github.com/Harsh-07-Raja) ([#23](https://github.com/HiAi-gg/hiai-observe/pull/23)).
+- Text that looks like a formula no longer runs when you open a CSV export in a spreadsheet.
+- The API hides webhook URLs, PagerDuty routing keys and Pushover user keys when it lists notification settings.
+- Icon buttons have labels for screen readers.
 
 ## [0.3.1] - 2026-12-27
 

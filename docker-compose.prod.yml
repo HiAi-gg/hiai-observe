@@ -78,7 +78,7 @@ services:
       - observe
 
   app:
-    image: ${OBSERVE_IMAGE:-vgalibov/hiai-observe:0.3.1}
+    image: ${OBSERVE_IMAGE:-vgalibov/hiai-observe:0.3.2}
     restart: unless-stopped
     depends_on:
       postgres:

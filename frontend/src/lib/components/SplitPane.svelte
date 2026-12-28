@@ -1,4 +1,6 @@
 <script lang="ts">
+import { untrack } from "svelte";
+
 let {
   direction = "vertical",
   initialRatio = 0.35,
@@ -18,7 +20,7 @@ let {
 } = $props();
 
 let container = $state<HTMLDivElement | null>(null);
-let ratio = $state(initialRatio);
+let ratio = $state(untrack(() => initialRatio));
 let dragging = $state(false);
 
 function onPointerDown(e: PointerEvent) {
@@ -56,9 +58,7 @@ function toggleCollapse() {
 
 <div
   bind:this={container}
-  class="relative flex h-full w-full overflow-hidden"
-  class:flex-col={direction === "vertical"}
-  class:flex-row={direction === "horizontal"}
+  class={["relative flex h-full w-full overflow-hidden", { "flex-col": direction === "vertical", "flex-row": direction === "horizontal" }]}
   onpointermove={onPointerMove}
   onpointerup={onPointerUp}
   role="presentation"
@@ -81,11 +81,7 @@ function toggleCollapse() {
       aria-label="Resize panel"
     >
       <div
-        class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--muted-foreground)]/30 transition-colors group-hover:bg-[var(--primary)]"
-        class:w-8={direction === "vertical"}
-        class:h-0.5={direction === "vertical"}
-        class:h-8={direction === "horizontal"}
-        class:w-0.5={direction === "horizontal"}
+        class={["absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--muted-foreground)]/30 transition-colors group-hover:bg-[var(--primary)]", { "w-8 h-0.5": direction === "vertical", "h-8 w-0.5": direction === "horizontal" }]}
       ></div>
     </button>
   {/if}

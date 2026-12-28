@@ -196,9 +196,9 @@ function getStatusTransitions(status: string): string[] {
         <thead class="bg-[var(--accent)]">
           <tr>
             <th scope="col" class="px-6 py-3.5 text-left text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Incident</th>
-            <th scope="col" class="px-6 py-3.5 class:hidden sm:table-cell text-left text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Severity</th>
+            <th scope="col" class="px-6 py-3.5 hidden sm:table-cell text-left text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Severity</th>
             <th scope="col" class="px-6 py-3.5 text-left text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Status</th>
-            <th scope="col" class="px-6 py-3.5 class:hidden md:table-cell text-left text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Created At</th>
+            <th scope="col" class="px-6 py-3.5 hidden md:table-cell text-left text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Created At</th>
             <th scope="col" class="px-6 py-3.5 text-right text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">Actions</th>
           </tr>
         </thead>
@@ -224,7 +224,7 @@ function getStatusTransitions(status: string): string[] {
                   {/if}
                 </div>
               </td>
-              <td class="px-6 py-4 class:hidden sm:table-cell whitespace-nowrap">
+              <td class="px-6 py-4 hidden sm:table-cell whitespace-nowrap">
                 <span class="inline-flex items-center rounded-md px-2 py-1 text-xs font-medium ring-1 ring-inset
                   {incident.severity === 'critical' ? 'bg-destructive/10 text-destructive ring-destructive/20' : ''}
                   {incident.severity === 'major' ? 'bg-warning/10 text-warning ring-warning/20' : ''}
@@ -242,7 +242,7 @@ function getStatusTransitions(status: string): string[] {
                   </span>
                 </div>
               </td>
-              <td class="px-6 py-4 class:hidden md:table-cell whitespace-nowrap text-sm text-[var(--muted-foreground)]">
+              <td class="px-6 py-4 hidden md:table-cell whitespace-nowrap text-sm text-[var(--muted-foreground)]">
                 {new Date(incident.createdAt).toLocaleString()}
               </td>
               <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
@@ -287,7 +287,7 @@ function getStatusTransitions(status: string): string[] {
   <div class="p-6">
     <div class="flex items-center justify-between border-b border-[var(--border)] pb-4">
       <h3 class="text-lg font-bold text-[var(--foreground)]">Report New Incident</h3>
-      <button type="button" onclick={() => { newIncidentModalOpen = false; }} class="rounded-lg p-1 text-[var(--muted-foreground)] hover:bg-[var(--accent)] transition-colors">
+      <button type="button" aria-label="Close incident form" onclick={() => { newIncidentModalOpen = false; }} class="rounded-lg p-1 text-[var(--muted-foreground)] hover:bg-[var(--accent)] transition-colors">
         <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
         </svg>

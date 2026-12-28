@@ -507,21 +507,13 @@ function formatBucketLabel(time: string): string {
       {/if}
       <button type="button"
         onclick={() => { paused = !paused; }}
-        class="rounded-md border px-3 py-1.5 text-sm transition-colors"
-        class:border-[var(--warning)]={paused}
-        class:text-[var(--warning)]={paused}
-        class:border-[var(--border)]={!paused}
-        class:text-[var(--muted-foreground)]={!paused}
+        class={["rounded-md border px-3 py-1.5 text-sm transition-colors", { "border-[var(--warning)] text-[var(--warning)]": paused, "border-[var(--border)] text-[var(--muted-foreground)]": !paused }]}
       >
         {paused ? "Resume" : "Pause"}
       </button>
       <button type="button"
         onclick={toggleAutoRefresh}
-        class="rounded-md border px-3 py-1.5 text-sm transition-colors"
-        class:border-[var(--success)]={autoRefresh}
-        class:text-[var(--success)]={autoRefresh}
-        class:border-[var(--border)]={!autoRefresh}
-        class:text-[var(--muted-foreground)]={!autoRefresh}
+        class={["rounded-md border px-3 py-1.5 text-sm transition-colors", { "border-[var(--success)] text-[var(--success)]": autoRefresh, "border-[var(--border)] text-[var(--muted-foreground)]": !autoRefresh }]}
       >
         {autoRefresh ? "Auto-refresh ON" : "Auto-refresh OFF"}
       </button>
@@ -594,17 +586,11 @@ function formatBucketLabel(time: string): string {
         placeholder={regexMode ? "Regex pattern (e.g. ERROR|WARN)" : "Search logs..."}
         value={searchQuery}
         oninput={onSearch}
-        class="flex-1 rounded-md border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-sm text-[var(--foreground)] placeholder-[var(--muted-foreground)] focus:border-[var(--primary)] focus:outline-none"
-        class:border-[var(--primary)]={regexMode}
+        class={["flex-1 rounded-md border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-sm text-[var(--foreground)] placeholder-[var(--muted-foreground)] focus:border-[var(--primary)] focus:outline-none", { "border-[var(--primary)]": regexMode }]}
       />
       <button type="button"
         onclick={toggleRegex}
-        class="rounded-md border px-2.5 py-1.5 text-xs font-mono transition-colors"
-        class:border-[var(--primary)]={regexMode}
-        class:bg-[var(--primary)]={regexMode}
-        class:text-[var(--primary-foreground)]={regexMode}
-        class:border-[var(--border)]={!regexMode}
-        class:text-[var(--muted-foreground)]={!regexMode}
+        class={["rounded-md border px-2.5 py-1.5 text-xs font-mono transition-colors", { "border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)]": regexMode, "border-[var(--border)] text-[var(--muted-foreground)]": !regexMode }]}
         title="Toggle regex mode"
       >
         .*

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { collectContainers } from "./agent-docker.js";
+import { collectGpu } from "./agent-gpu.js";
 /**
  * @hiai-gg/hiai-observe (hiai-observe-agent) — lightweight host metrics collector for HiAi Observe.
  *
@@ -122,7 +123,7 @@ async function readKernelRelease(): Promise<string> {
 }
 
 async function collectSnapshot(): Promise<Record<string, unknown>> {
-  const [cpu, load, disk, net, kernel, memory, containers] = await Promise.all([
+  const [cpu, load, disk, net, kernel, memory, containers, gpu] = await Promise.all([
     readCpuPercent(),
     readLoadAvg(),
     readDiskGb(),
@@ -130,6 +131,7 @@ async function collectSnapshot(): Promise<Record<string, unknown>> {
     readKernelRelease(),
     readMemoryMb(),
     collectContainers(),
+    collectGpu(),
   ]);
 
   return {
@@ -144,6 +146,7 @@ async function collectSnapshot(): Promise<Record<string, unknown>> {
       network: net,
     },
     containers,
+    ...(gpu.length ? { gpu } : {}),
     hostInfo: {
       os: `${os.type()} ${os.release()}`,
       kernel,

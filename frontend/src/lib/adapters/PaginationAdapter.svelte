@@ -49,11 +49,7 @@ const visiblePages = $derived.by(() => {
       {#each visiblePages as pg (pg)}
         <button type="button"
           onclick={() => onPageChange(pg)}
-          class="h-8 w-8 rounded-md text-sm font-medium transition-all"
-          class:bg-[var(--primary)]={page === pg}
-          class:text-[var(--primary-foreground)]={page === pg}
-          class:text-[var(--muted-foreground)]={page !== pg}
-          class:hover:bg-[var(--accent)]={page !== pg}
+          class={["h-8 w-8 rounded-md text-sm font-medium transition-all", { "bg-[var(--primary)] text-[var(--primary-foreground)]": page === pg, "text-[var(--muted-foreground)] hover:bg-[var(--accent)]": page !== pg }]}
         >{pg}</button>
       {/each}
       <button type="button"

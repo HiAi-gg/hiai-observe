@@ -183,13 +183,7 @@ const levelTabs = ["all", "error", "warning", "info"] as const;
         {#each statusTabs as tab (tab)}
           <button type="button"
             onclick={() => { statusFilter = tab; }}
-            class="rounded-md px-3 py-1.5 text-sm font-medium capitalize transition-all duration-150"
-            class:bg-[var(--primary)]={statusFilter === tab}
-            class:text-[var(--primary-foreground)]={statusFilter === tab}
-            class:shadow-sm={statusFilter === tab}
-            class:text-[var(--muted-foreground)]={statusFilter !== tab}
-            class:hover:text-[var(--foreground)]={statusFilter !== tab}
-            class:hover:bg-[var(--accent)]={statusFilter !== tab}
+            class={["rounded-md px-3 py-1.5 text-sm font-medium capitalize transition-all duration-150", { "bg-[var(--primary)] text-[var(--primary-foreground)] shadow-sm": statusFilter === tab, "text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)]": statusFilter !== tab }]}
           >
             {tab}
           </button>
@@ -218,13 +212,7 @@ const levelTabs = ["all", "error", "warning", "info"] as const;
           {#each envTabs as tab (tab)}
             <button type="button"
               onclick={() => { environmentFilter = tab; }}
-              class="rounded-md px-2.5 py-1 text-xs font-medium capitalize transition-all duration-150"
-              class:bg-[var(--primary)]={environmentFilter === tab}
-              class:text-[var(--primary-foreground)]={environmentFilter === tab}
-              class:shadow-sm={environmentFilter === tab}
-              class:text-[var(--muted-foreground)]={environmentFilter !== tab}
-              class:hover:text-[var(--foreground)]={environmentFilter !== tab}
-              class:hover:bg-[var(--accent)]={environmentFilter !== tab}
+              class={["rounded-md px-2.5 py-1 text-xs font-medium capitalize transition-all duration-150", { "bg-[var(--primary)] text-[var(--primary-foreground)] shadow-sm": environmentFilter === tab, "text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)]": environmentFilter !== tab }]}
             >
               {tab === "development" ? "dev" : tab}
             </button>
@@ -239,13 +227,7 @@ const levelTabs = ["all", "error", "warning", "info"] as const;
           {#each levelTabs as tab (tab)}
             <button type="button"
               onclick={() => { levelFilter = tab; }}
-              class="rounded-md px-2.5 py-1 text-xs font-medium capitalize transition-all duration-150"
-              class:bg-[var(--primary)]={levelFilter === tab}
-              class:text-[var(--primary-foreground)]={levelFilter === tab}
-              class:shadow-sm={levelFilter === tab}
-              class:text-[var(--muted-foreground)]={levelFilter !== tab}
-              class:hover:text-[var(--foreground)]={levelFilter !== tab}
-              class:hover:bg-[var(--accent)]={levelFilter !== tab}
+              class={["rounded-md px-2.5 py-1 text-xs font-medium capitalize transition-all duration-150", { "bg-[var(--primary)] text-[var(--primary-foreground)] shadow-sm": levelFilter === tab, "text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)]": levelFilter !== tab }]}
             >
               {tab}
             </button>

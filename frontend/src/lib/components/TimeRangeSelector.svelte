@@ -104,24 +104,14 @@ function toDatetimeLocal(iso: string): string {
   {#each presets as p (p.key)}
     <button type="button"
       onclick={() => selectPreset(p.key)}
-      class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
-      class:bg-[var(--primary)]={value === p.key}
-      class:text-[var(--primary-foreground)]={value === p.key}
-      class:border={value !== p.key}
-      class:border-[var(--border)]={value !== p.key}
-      class:text-[var(--muted-foreground)]={value !== p.key}
-      class:hover:bg-[var(--card)]={value !== p.key}
+      class={["rounded-md px-2.5 py-1 text-xs font-medium transition-colors", { "bg-[var(--primary)] text-[var(--primary-foreground)]": value === p.key, "border border-[var(--border)] text-[var(--muted-foreground)] hover:bg-[var(--card)]": value !== p.key }]}
     >
       {p.label}
     </button>
   {/each}
   <button type="button"
     onclick={() => { showCustom = !showCustom; }}
-    class="rounded-md border px-2.5 py-1 text-xs transition-colors"
-    class:border-[var(--primary)]={value === "custom" || showCustom}
-    class:text-[var(--primary)]={value === "custom" || showCustom}
-    class:border-[var(--border)]={value !== "custom" && !showCustom}
-    class:text-[var(--muted-foreground)]={value !== "custom" && !showCustom}
+    class={["rounded-md border px-2.5 py-1 text-xs transition-colors", { "border-[var(--primary)] text-[var(--primary)]": value === "custom" || showCustom, "border-[var(--border)] text-[var(--muted-foreground)]": value !== "custom" && !showCustom }]}
     title="Custom time range"
   >
     <svg class="inline-block h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>

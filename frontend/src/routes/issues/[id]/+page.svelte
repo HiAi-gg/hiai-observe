@@ -395,12 +395,12 @@ const sparklinePath = $derived.by(() => {
             </button>
             {#if events.length > 1}
               <span class="flex items-center gap-2">
-                <button type="button" onclick={() => { selectedEventIdx = Math.max(0, selectedEventIdx - 1); }} disabled={selectedEventIdx === 0}
+                <button type="button" aria-label="Previous event" onclick={() => { selectedEventIdx = Math.max(0, selectedEventIdx - 1); }} disabled={selectedEventIdx === 0}
                   class="rounded p-1 text-[var(--muted-foreground)] hover:bg-[var(--accent)] disabled:opacity-30">
                   <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M15 19l-7-7 7-7"/></svg>
                 </button>
                 <span class="text-xs text-[var(--muted-foreground)]">{selectedEventIdx + 1}/{events.length}</span>
-                <button type="button" onclick={() => { selectedEventIdx = Math.min(events.length - 1, selectedEventIdx + 1); }} disabled={selectedEventIdx >= events.length - 1}
+                <button type="button" aria-label="Next event" onclick={() => { selectedEventIdx = Math.min(events.length - 1, selectedEventIdx + 1); }} disabled={selectedEventIdx >= events.length - 1}
                   class="rounded p-1 text-[var(--muted-foreground)] hover:bg-[var(--accent)] disabled:opacity-30">
                   <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M9 5l7 7-7 7"/></svg>
                 </button>
@@ -475,8 +475,7 @@ const sparklinePath = $derived.by(() => {
               {#each events as ev, i (ev.id)}
                 <button type="button"
                   onclick={() => { selectedEventIdx = i; }}
-                  class="flex w-full items-center gap-3 border-b border-[var(--border)] px-4 py-2.5 text-left transition-colors hover:bg-[var(--accent)]/50"
-                  class:bg-[color-mix(in_oklch,var(--primary)_12%,transparent)]={i === selectedEventIdx}
+                  class={["flex w-full items-center gap-3 border-b border-[var(--border)] px-4 py-2.5 text-left transition-colors hover:bg-[var(--accent)]/50", { "bg-[color-mix(in_oklch,var(--primary)_12%,transparent)]": i === selectedEventIdx }]}
                 >
                   <span class="h-2 w-2 shrink-0 rounded-full" style="background: {i === selectedEventIdx ? 'var(--primary)' : 'var(--border)'}"></span>
                   <div class="min-w-0 flex-1">

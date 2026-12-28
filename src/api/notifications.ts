@@ -406,7 +406,10 @@ function maskSensitive(config: Record<string, string> | null): Record<string, st
       masked[key] = "";
       continue;
     }
-    if (sensitiveKeys.some((k) => key.toLowerCase().includes(k.toLowerCase()))) {
+    if (
+      SENSITIVE_KEYS.has(key) ||
+      sensitiveKeys.some((k) => key.toLowerCase().includes(k.toLowerCase()))
+    ) {
       masked[key] = value.length > 8 ? `${value.slice(0, 4)}••••${value.slice(-4)}` : "••••";
     } else {
       masked[key] = value;

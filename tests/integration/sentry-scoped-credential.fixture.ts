@@ -64,7 +64,7 @@ try {
   assert.equal((await get(`/api/issues?projectId=${projectId}`)).status, 403);
   assert.equal((await get(receiptPath, `oir_${randomBytes(32).toString("hex")}`)).status, 403);
   assert.equal((await get(receiptPath, token, { "x-api-key": token })).status, 403);
-  assert.equal((await get(receiptPath + "?tenantId=foreign")).status, 403);
+  assert.equal((await get(`${receiptPath}?tenantId=foreign`)).status, 403);
   assert.equal((await send(storePath, payload, token, false)).status, 400);
   assert.equal(
     (await send(storePath, payload, `osi_${randomBytes(32).toString("hex")}`)).status,
@@ -117,7 +117,8 @@ try {
     [1],
   );
   assert.equal(issueRows.length, 1);
-  const issueId = issueRows[0]!.id;
+  assert.ok(issueRows[0]);
+  const issueId = issueRows[0].id;
   await db.update(projects).set({ apiRole: "member" }).where(eq(projects.id, projectId));
   await db.update(issues).set({ status: "resolved" }).where(eq(issues.id, issueId));
   assert.equal((await send(storePath, payload)).status, 200);

@@ -7,13 +7,13 @@
  * wraps statements in implicit transactions. ANALYZE alone updates planner
  * statistics and is safe to run from worker code; storage reclamation should
  * be handled by autovacuum or an out-of-band maintenance job.
- * Runs once every 7 days via setInterval.
+ * Runs once every 7 days with an earlier retry after a failed cycle.
  */
 
 import { sql } from "drizzle-orm";
 import { logger } from "../lib/logger.js";
 import { db } from "../store/db.js";
-import { recordWorkerRun } from "./health.js";
+import { recordWorkerFailure, recordWorkerRun } from "./health.js";
 
 /** High-churn tables that benefit from regular ANALYZE. */
 const HIGH_CHURN_TABLES = [
@@ -28,9 +28,9 @@ const HIGH_CHURN_TABLES = [
 
 const INTERVAL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
-let intervalId: ReturnType<typeof setInterval> | null = null;
+let intervalId: ReturnType<typeof setTimeout> | null = null;
 
-async function runAnalyze(): Promise<void> {
+async function runAnalyze(): Promise<boolean> {
   logger.info("Maintenance: starting ANALYZE cycle", {
     tables: HIGH_CHURN_TABLES.length,
   });
@@ -54,7 +54,7 @@ async function runAnalyze(): Promise<void> {
     successCount,
     failCount,
   });
-  recordWorkerRun("maintenance");
+  return failCount === 0;
 }
 
 export function startMaintenanceWorker(): void {
@@ -65,25 +65,24 @@ export function startMaintenanceWorker(): void {
     tables: HIGH_CHURN_TABLES.length,
   });
 
-  // Run initial cycle after 60s to let the app fully start
-  setTimeout(() => {
-    runAnalyze().catch((err) =>
-      logger.error("Maintenance: initial ANALYZE failed", {
-        error: String(err),
-      }),
-    );
-  }, 60_000);
-
-  intervalId = setInterval(() => {
-    runAnalyze().catch((err) =>
-      logger.error("Maintenance: ANALYZE cycle failed", { error: String(err) }),
-    );
-  }, INTERVAL_MS);
+  const check = async () => {
+    const current = intervalId;
+    let ok = false;
+    try {
+      ok = await runAnalyze();
+    } catch (error) {
+      logger.error("Maintenance: ANALYZE cycle failed", { error: String(error) });
+    }
+    if (ok) recordWorkerRun("maintenance");
+    else recordWorkerFailure("maintenance");
+    if (current === intervalId) intervalId = setTimeout(check, ok ? INTERVAL_MS : 15 * 60_000);
+  };
+  intervalId = setTimeout(check, 60_000);
 }
 
 export function stopMaintenanceWorker(): void {
   if (intervalId) {
-    clearInterval(intervalId);
+    clearTimeout(intervalId);
     intervalId = null;
     logger.info("Maintenance worker stopped");
   }

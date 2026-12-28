@@ -11,7 +11,8 @@ import { sendDiscordAlert } from "../alerts/notifiers/discord.js";
 import { sendEmailAlert } from "../alerts/notifiers/email.js";
 import { sendTelegramAlert } from "../alerts/notifiers/telegram.js";
 import { config } from "../lib/config.js";
-import { decrypt, encrypt, hasEncryptionKey } from "../lib/crypto.js";
+import { hasEncryptionKey } from "../lib/crypto.js";
+import { decryptConfig, encryptConfig, SENSITIVE_KEYS } from "../lib/notification-config.js";
 import { applyScope, isScope } from "../lib/project-scope.js";
 import { db } from "../store/db.js";
 import { notificationConfig } from "../store/schema.js";
@@ -167,11 +168,24 @@ export const notificationsRoutes = new Elysia({ prefix: "/api/notifications" })
         )
         .limit(1);
 
+      // A round trip through a form must never replace a saved secret with its mask.
+      const fields = { ...body.config };
+      const current = existing ? decryptConfig(existing.config) : {};
+      const masked = maskSensitive(current);
+      for (const key of SENSITIVE_KEYS) {
+        const value = fields[key];
+        if (value?.includes("••••") && value !== masked[key]) {
+          set.status = 400;
+          return { error: "Refresh the channel settings and try again" };
+        }
+        if (current[key] && (value === undefined || value === masked[key]))
+          fields[key] = current[key];
+      }
       if (existing) {
         const [updated] = await db
           .update(notificationConfig)
           .set({
-            config: encryptConfig(body.config),
+            config: encryptConfig(fields),
             enabled: body.enabled ?? true,
             updatedAt: new Date(),
           })
@@ -185,7 +199,7 @@ export const notificationsRoutes = new Elysia({ prefix: "/api/notifications" })
         .values({
           projectId: boundProjectId,
           channel: params.channel,
-          config: encryptConfig(body.config),
+          config: encryptConfig(fields),
           enabled: body.enabled ?? true,
         })
         .returning();
@@ -452,38 +466,7 @@ function isConfigured(config: Record<string, string> | null, channel: string): b
   }
 }
 
-const SENSITIVE_KEYS = new Set([
-  "botToken",
-  "webhookUrl",
-  "url",
-  "routingKey",
-  "secret",
-  "token",
-  "pass",
-  "password",
-  "userKey",
-  "apiKey",
-]);
-
 const EMAIL_ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-function encryptConfig(config: Record<string, string>): Record<string, string> {
-  if (!hasEncryptionKey()) return config;
-  const encrypted: Record<string, string> = {};
-  for (const [k, v] of Object.entries(config)) {
-    encrypted[k] = SENSITIVE_KEYS.has(k) && v ? encrypt(v) : v;
-  }
-  return encrypted;
-}
-
-function decryptConfig(config: Record<string, string>): Record<string, string> {
-  if (!hasEncryptionKey()) return config;
-  const decrypted: Record<string, string> = {};
-  for (const [k, v] of Object.entries(config)) {
-    decrypted[k] = SENSITIVE_KEYS.has(k) && v ? decrypt(v) : v;
-  }
-  return decrypted;
-}
 
 function getEnvConfig(channel: string): Record<string, string> {
   switch (channel) {

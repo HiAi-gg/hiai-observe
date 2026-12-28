@@ -3,11 +3,14 @@ import {
   deleteNotificationConfig,
   getNotificationChannels,
   getNotificationConfig,
+  getNotificationConfigs,
   getProjects,
   type Project,
   testNotificationChannel,
   updateNotificationConfig,
 } from "#lib/api.js";
+import AlertHistory from "#lib/components/AlertHistory.svelte";
+import { masked, notificationFields, notificationInputType } from "#lib/notification-fields.js";
 import { currentProject, showToast } from "#lib/stores.svelte.js";
 
 interface ConfigField {
@@ -29,7 +32,9 @@ let channels = $state<Channel[]>([]);
 let projects = $state<Project[]>([]);
 let loading = $state(true);
 let error = $state<string | null>(null);
-let selectedProjectId = $state("");
+let loadVersion = 0;
+let editorVersion = 0;
+let savedValues = $state<Record<string, string>>({});
 
 // Modal / Editing state
 let activeChannel = $state<Channel | null>(null);
@@ -41,32 +46,44 @@ let saving = $state(false);
 let testing = $state(false);
 let configSource = $state<"db" | "env" | "none">("env");
 
-const activeProjectId = $derived(currentProject.current || selectedProjectId);
+const activeProjectId = $derived(
+  currentProject.current || (projects.length === 1 ? projects[0]?.id : ""),
+);
 
 async function loadData(silent = false) {
+  const version = ++loadVersion;
+  const projectId = activeProjectId;
   try {
     if (!silent) loading = true;
     error = null;
 
-    const [channelsResult, projectsResult] = await Promise.all([
+    const [channelsResult, projectsResult, configs] = await Promise.all([
       getNotificationChannels(),
       getProjects(),
+      projectId ? getNotificationConfigs(projectId) : Promise.resolve({ notifications: [] }),
     ]);
 
-    channels = channelsResult.channels ?? [];
+    if (version !== loadVersion) return;
     projects = projectsResult.projects ?? [];
-
-    if (projects.length > 0 && !selectedProjectId) {
-      selectedProjectId = projects[0].id;
-    }
+    channels = channelsResult.channels.map((channel) => {
+      const row = configs.notifications.find(
+        (c) => c.projectId === projectId && c.channel === channel.type,
+      );
+      return row ? { ...channel, configured: row.enabled && row.configured } : channel;
+    });
   } catch (e) {
-    error = e instanceof Error ? e.message : "Failed to load notification channels";
+    if (version === loadVersion)
+      error = e instanceof Error ? e.message : "Failed to load notification channels";
   } finally {
-    loading = false;
+    if (version === loadVersion) loading = false;
   }
 }
 
 $effect(() => {
+  ++editorVersion;
+  modalOpen = false;
+  savedValues = {};
+  configValues = {};
   loadData();
 });
 
@@ -81,6 +98,8 @@ async function openConfigure(channel: Channel) {
     return;
   }
 
+  const version = ++editorVersion;
+  savedValues = {};
   activeChannel = channel;
   modalOpen = true;
   loadingConfig = true;
@@ -90,30 +109,32 @@ async function openConfigure(channel: Channel) {
 
   try {
     const existing = await getNotificationConfig(channel.type, activeProjectId);
+    if (version !== editorVersion) return;
     if (existing) {
       isEnabled = existing.enabled !== false;
       configSource = existing.source || "db";
-      // Pre-fill values
-      channel.configFields.forEach((field) => {
-        configValues[field.key] = existing.config?.[field.key] || "";
-      });
+      savedValues = existing.source === "db" ? existing.config : {};
+      for (const field of channel.configFields) {
+        const value = existing.config?.[field.key] || "";
+        configValues[field.key] = masked(value) ? "" : value;
+      }
     }
-  } catch (e) {
-    // Fallback: initialize empty
-    channel.configFields.forEach((field) => {
-      configValues[field.key] = "";
-    });
+  } catch {
+    if (version !== editorVersion) return;
+    modalOpen = false;
+    showToast("Could not load the saved settings", "error");
   } finally {
-    loadingConfig = false;
+    if (version === editorVersion) loadingConfig = false;
   }
 }
 
 async function handleSave() {
-  if (!activeChannel || !activeProjectId) return;
+  if (!activeChannel || !activeProjectId || loadingConfig) return;
+  const version = editorVersion;
 
   // Validate required fields
   const missingFields = activeChannel.configFields
-    .filter((f) => f.required && !configValues[f.key]?.trim())
+    .filter((f) => f.required && !configValues[f.key]?.trim() && !masked(savedValues[f.key]))
     .map((f) => f.label);
 
   if (missingFields.length > 0) {
@@ -123,11 +144,14 @@ async function handleSave() {
 
   try {
     saving = true;
+    const form = new FormData();
+    for (const [key, value] of Object.entries(configValues)) form.set(key, value);
     await updateNotificationConfig(activeChannel.type, {
       projectId: activeProjectId,
       enabled: isEnabled,
-      config: configValues,
+      config: notificationFields(activeChannel.configFields, form, savedValues),
     });
+    if (version !== editorVersion) return;
     showToast(`${activeChannel.name} configuration saved`, "success");
     modalOpen = false;
     await loadData();
@@ -159,7 +183,9 @@ async function handleTest() {
 async function handleDelete() {
   if (!activeChannel || !activeProjectId) return;
   try {
+    const version = editorVersion;
     await deleteNotificationConfig(activeChannel.type, activeProjectId);
+    if (version !== editorVersion) return;
     showToast(`${activeChannel.name} configuration removed from DB`, "success");
     modalOpen = false;
     await loadData();
@@ -170,24 +196,25 @@ async function handleDelete() {
 </script>
 
 <svelte:head>
-  <title>Alert Channels | HiAi Observe</title>
+  <title>Alerts | HiAi Observe</title>
 </svelte:head>
 
 <div class="md:p-6 max-w-[1400px] mx-auto space-y-6">
   <!-- Header -->
   <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
     <div>
-      <h1 class="text-2xl font-bold text-[var(--foreground)]">Alert Channels</h1>
+      <h1 class="text-2xl font-bold text-[var(--foreground)]">Alerts</h1>
       <p class="mt-1 text-sm text-[var(--muted-foreground)]">
-        Configure notification channels to receive instant alerts when your metrics cross thresholds.
+        Every rule writes to alert history. Add project channels below for external delivery.
       </p>
     </div>
     <div class="flex items-center gap-3">
-      {#if !currentProject.current && projects.length > 0}
+      {#if projects.length > 1}
         <select
-          bind:value={selectedProjectId}
-          class="rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none"
+          aria-label="Project" bind:value={currentProject.current}
+          class="max-w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none"
         >
+          <option value="">All projects</option>
           {#each projects as project (project.id)}
             <option value={project.id}>{project.name}</option>
           {/each}
@@ -207,6 +234,15 @@ async function handleDelete() {
     </div>
   {/if}
 
+  {#key activeProjectId}
+    <AlertHistory projectId={activeProjectId} compact />
+  {/key}
+  <div>
+    <h2 class="text-lg font-semibold">Notification channels</h2>
+    {#if !activeProjectId}
+      <p class="text-sm text-[var(--muted-foreground)]">Select a project to configure its channels.</p>
+    {/if}
+  </div>
   <!-- Grid of 10 Channel Cards -->
   {#if loading}
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -233,10 +269,10 @@ async function handleDelete() {
 
           <div class="mt-5 pt-4 border-t border-[var(--border)]/50 flex items-center justify-between">
             <span class="text-xs text-[var(--muted-foreground)]">
-              {channel.configFields.length} config fields
+              {channel.configFields.length} config {channel.configFields.length === 1 ? 'field' : 'fields'}
             </span>
             <button type="button"
-              onclick={() => openConfigure(channel)}
+              disabled={!activeProjectId} onclick={() => openConfigure(channel)}
               class="rounded-lg bg-[var(--primary)]/10 px-3.5 py-1.5 text-xs font-bold text-[var(--primary)] hover:bg-[var(--primary)]/20 transition-all duration-150"
             >
               Configure
@@ -250,7 +286,7 @@ async function handleDelete() {
   <!-- Configure Modal -->
   {#if modalOpen && activeChannel}
     <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs" role="dialog" aria-modal="true">
-      <div class="w-full max-w-lg rounded-xl border border-[var(--border)] bg-[var(--card)] p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-150">
+      <div class="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--card)] p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-150">
         <!-- Modal Header -->
         <div class="flex items-center justify-between border-b border-[var(--border)] pb-3">
           <div>
@@ -283,7 +319,7 @@ async function handleDelete() {
             <div class="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--background)] p-3">
               <span class="text-sm font-medium text-[var(--muted-foreground)]">Channel Enabled</span>
               <input
-                type="checkbox"
+                type="checkbox" aria-label="Channel enabled"
                 bind:checked={isEnabled}
                 class="h-4 w-4 rounded border-[var(--border)] text-[var(--primary)] focus:ring-[var(--primary)]"
               />
@@ -305,23 +341,16 @@ async function handleDelete() {
                     </span>
                   {/if}
                 </div>
-                {#if field.key.toLowerCase().includes("token") || field.key.toLowerCase().includes("key") || field.key.toLowerCase().includes("pass") || field.key.toLowerCase().includes("webhookurl")}
-                  <input
-                    id="field-{field.key}"
-                    type="password"
-                    bind:value={configValues[field.key]}
-                    placeholder="••••••••••••••••"
-                    class="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm text-[var(--foreground)] focus:border-[var(--primary)] focus:outline-none"
-                  />
-                {:else}
-                  <input
-                    id="field-{field.key}"
-                    type={field.key === "to" ? "email" : "text"}
-                    bind:value={configValues[field.key]}
-                    placeholder={field.envVar || "name@example.com"}
-                    class="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm text-[var(--foreground)] focus:border-[var(--primary)] focus:outline-none"
-                  />
-                {/if}
+                {const inputType = $derived(notificationInputType(field.key))}
+                <input
+                  id="field-{field.key}"
+                  type={inputType}
+                  autocomplete={inputType === "password" ? "new-password" : "off"}
+                  value={configValues[field.key]}
+                  oninput={(e) => { configValues[field.key] = e.currentTarget.value; }}
+                  placeholder={masked(savedValues[field.key]) ? "Leave blank to keep saved value" : field.envVar || "name@example.com"}
+                  class="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm text-[var(--foreground)] focus:border-[var(--primary)] focus:outline-none"
+                />
               </div>
             {/each}
           </div>
@@ -329,7 +358,7 @@ async function handleDelete() {
 
         <!-- Modal Footer -->
         <div class="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-[var(--border)]">
-          <div class="flex gap-2">
+          <div class="flex flex-wrap gap-2">
             {#if configSource === "db"}
               <button type="button"
                 onclick={handleDelete}
@@ -339,13 +368,13 @@ async function handleDelete() {
               </button>
             {/if}
           </div>
-          <div class="flex gap-2">
+          <div class="flex flex-wrap gap-2">
             <button type="button"
               onclick={handleTest}
               disabled={testing || saving || loadingConfig}
               class="rounded-lg border border-[var(--border)] px-4 py-2 text-xs font-semibold text-[var(--muted-foreground)] hover:bg-[var(--accent)] transition-colors disabled:opacity-40"
             >
-              {testing ? "Testing..." : "Send Test"}
+              {testing ? "Testing..." : "Test saved config"}
             </button>
             <button type="button"
               onclick={handleSave}

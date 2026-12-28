@@ -6,7 +6,7 @@
  */
 
 import { Elysia } from "elysia";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Set admin key before module import
 process.env.ADMIN_API_KEY = "test-admin-key";
@@ -17,8 +17,39 @@ process.env.ADMIN_API_KEY = "test-admin-key";
 
 let selectQueue: unknown[][] = [];
 let selectIndex = 0;
-let executeResults: unknown[] = [];
-let executeIndex = 0;
+const state = vi.hoisted(() => ({
+  counts: [] as (number | Error)[],
+  acquired: true,
+  recent: null as Date | null,
+  remove: vi.fn(),
+  complete: vi.fn(),
+  release: vi.fn(),
+  unlock: vi.fn(),
+  success: vi.fn(),
+  failure: vi.fn(),
+}));
+vi.mock("../../src/workers/health.js", () => ({
+  recordWorkerRun: state.success,
+  recordWorkerFailure: state.failure,
+}));
+
+// postgres.js returns an empty row list with the affected count on DELETE.
+function query(strings: TemplateStringsArray | string, ...args: unknown[]) {
+  if (typeof strings === "string") return strings;
+  const statement = strings.join("?");
+  if (statement.includes("pg_try_advisory_lock")) return [{ acquired: state.acquired }];
+  if (statement.includes("pg_advisory_unlock")) return state.unlock();
+  if (statement.includes("SELECT last_success_at"))
+    return state.recent ? [{ last_success_at: state.recent }] : [];
+  if (statement.includes("UPDATE retention_worker SET")) return state.complete();
+  if (statement.includes("DELETE FROM")) {
+    state.remove(...args);
+    const count = state.counts.shift() ?? 0;
+    if (count instanceof Error) throw count;
+    return Object.assign([], { count });
+  }
+  return [];
+}
 
 function createThenableChain(rows: unknown[]) {
   const promise = Promise.resolve(rows);
@@ -30,16 +61,12 @@ function createThenableChain(rows: unknown[]) {
 }
 
 vi.mock("../../src/store/db.js", () => ({
+  client: { reserve: async () => Object.assign(query, { release: state.release }) },
   db: {
     select: vi.fn(() => {
       const rows = selectQueue[selectIndex] ?? [];
       selectIndex++;
       return createThenableChain(rows);
-    }),
-    execute: vi.fn(async () => {
-      const result = executeResults[executeIndex] ?? [];
-      executeIndex++;
-      return result;
     }),
     insert: vi.fn(() => ({ values: vi.fn().mockResolvedValue(undefined) })),
     update: vi.fn(() => ({
@@ -50,109 +77,99 @@ vi.mock("../../src/store/db.js", () => ({
 
 vi.mock("drizzle-orm", () => ({
   eq: vi.fn((a: unknown, b: unknown) => ({ type: "eq", left: a, right: b })),
-  lt: vi.fn(),
-  sql: Object.assign(
-    vi.fn((strings: TemplateStringsArray, ...values: unknown[]) => ({
-      strings,
-      values,
-    })),
-    {
-      raw: vi.fn((s: string) => s),
-      identifier: vi.fn((name: string) => ({ type: "identifier", name })),
-    },
-  ),
 }));
 
-const { db } = await import("../../src/store/db.js");
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
 
 beforeEach(() => {
   selectQueue = [];
   selectIndex = 0;
-  executeResults = [];
-  executeIndex = 0;
+  state.counts = [];
+  state.acquired = true;
+  state.recent = null;
+  process.env.ADMIN_API_KEY = "test-admin-key";
+  vi.stubEnv("RETENTION_PRESERVE_BEFORE", undefined);
   vi.clearAllMocks();
-  // Reset module cache so each test re-evaluates `config` from current process.env
   vi.resetModules();
 });
 
-// ── Batch deletion ───────────────────────────────────────────────────────
+async function requestCleanup() {
+  const { adminRoutes } = await import("../../src/workers/retention.js");
+  return adminRoutes.handle(
+    new Request("http://localhost/api/admin/cleanup", {
+      method: "POST",
+      headers: { Authorization: "Bearer test-admin-key" },
+    }),
+  );
+}
+
 describe("batch deletion", () => {
-  it("stops after one batch when deleted < BATCH_SIZE", async () => {
-    // 7 tables: each getRetentionDays returns [] (default 30 days)
-    selectQueue = Array(7).fill([]);
-    // 7 tables: each batchDelete execute returns 100 rows (< 5000)
-    executeResults = Array(7).fill(Array(100).fill({ id: "x" }));
-
-    process.env.ADMIN_API_KEY = "test-admin-key";
-    const { adminRoutes } = await import("../../src/workers/retention.js");
-
-    // Wrap in full Elysia app so headers are properly forwarded
-    const { Elysia } = await import("elysia");
-    const testApp = new Elysia().use(adminRoutes);
-
-    const res = await testApp.handle(
-      new Request("http://localhost/api/admin/cleanup", {
-        method: "POST",
-        headers: { Authorization: "Bearer test-admin-key" },
-      }),
-    );
-
+  it.each([
+    [0, [0]],
+    [4999, [4999]],
+    [5000, [5000, 0]],
+    [5200, [5000, 200]],
+  ] as const)("counts %i expired rows using the command count", async (total, batches) => {
+    state.counts = [...batches];
+    const res = await requestCleanup();
     expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.message).toBe("Cleanup complete");
+    expect(await res.json()).toMatchObject({ message: "Cleanup complete", totalDeleted: total });
+    expect(state.remove).toHaveBeenCalledTimes(6 + batches.length);
+    expect(state.complete).toHaveBeenCalledOnce();
+    expect(state.unlock).toHaveBeenCalledOnce();
+    expect(state.release).toHaveBeenCalledOnce();
   });
 
-  it("processes multiple batches until deleted < 5000", async () => {
-    const fullBatch = Array(5000).fill({ id: "x" });
-    const partialBatch = Array(200).fill({ id: "y" });
-
-    // 7 tables: getRetentionDays returns [] (default 30 days)
-    selectQueue = Array(7).fill([]);
-    // First table: full batch (5000) then partial (200). Others: single partial.
-    executeResults = [
-      fullBatch, // table 1, batch 1 (5000 → continue)
-      partialBatch, // table 1, batch 2 (200 → stop)
-      partialBatch, // table 2
-      partialBatch, // table 3
-      partialBatch, // table 4
-      partialBatch, // table 5
-      partialBatch, // table 6
-      partialBatch, // table 7
-    ];
-
-    const { adminRoutes } = await import("../../src/workers/retention.js");
-    process.env.ADMIN_API_KEY = "test-admin-key";
-
-    const res = await new Elysia().use(adminRoutes).handle(
-      new Request("http://localhost/api/admin/cleanup", {
-        method: "POST",
-        headers: { Authorization: "Bearer test-admin-key" },
-      }),
-    );
-
-    expect(res.status).toBe(200);
-    // First table used 2 execute calls, others 1 each = 8 total
-    expect(db.execute).toHaveBeenCalledTimes(8);
+  it("reports failed tables and committed batches and retries without publishing success", async () => {
+    state.counts = [5000, new Error("test write error"), 7];
+    const failed = await requestCleanup();
+    expect(failed.status).toBe(500);
+    expect(await failed.json()).toMatchObject({ failedTables: ["events"], totalDeleted: 5007 });
+    expect(state.failure).toHaveBeenCalledWith("retention");
+    expect(state.success).not.toHaveBeenCalled();
+    expect(state.complete).not.toHaveBeenCalled();
+    expect(state.unlock).toHaveBeenCalledOnce();
+    expect((await requestCleanup()).status).toBe(200);
+    expect(state.success).toHaveBeenCalledWith("retention");
   });
 
-  it("handles zero deletions gracefully", async () => {
-    selectQueue = Array(7).fill([]);
-    // Each execute returns empty (0 rows deleted → stop immediately)
-    executeResults = Array(7).fill([]);
+  it("does not run when another process holds the session lock", async () => {
+    state.acquired = false;
+    expect((await requestCleanup()).status).toBe(409);
+    expect(state.remove).not.toHaveBeenCalled();
+    expect(state.unlock).not.toHaveBeenCalled();
+    expect(state.release).toHaveBeenCalledOnce();
+  });
 
-    const { adminRoutes } = await import("../../src/workers/retention.js");
-    process.env.ADMIN_API_KEY = "test-admin-key";
-
-    const res = await new Elysia().use(adminRoutes).handle(
-      new Request("http://localhost/api/admin/cleanup", {
-        method: "POST",
-        headers: { Authorization: "Bearer test-admin-key" },
-      }),
-    );
-
+  it("protects the entire historical interval on the manual route", async () => {
+    vi.stubEnv("RETENTION_PRESERVE_BEFORE", new Date().toISOString());
+    const res = await requestCleanup();
     expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.message).toBe("Cleanup complete");
+    expect(state.remove).not.toHaveBeenCalled();
+  });
+
+  it("restores a recent checkpoint after restart, catches up when due, and cancels polling on stop", async () => {
+    vi.useFakeTimers();
+    state.recent = new Date(Date.now() - 3_600_000);
+    const { startRetentionWorker, stopRetentionWorker } = await import(
+      "../../src/workers/retention.js"
+    );
+    startRetentionWorker();
+    startRetentionWorker();
+    await vi.advanceTimersByTimeAsync(9999);
+    expect(state.release).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(state.success).toHaveBeenCalledWith("retention", state.recent.getTime());
+    expect(state.remove).not.toHaveBeenCalled();
+    state.recent = null;
+    await vi.advanceTimersByTimeAsync(15 * 60_000);
+    expect(state.remove).toHaveBeenCalledTimes(7);
+    stopRetentionWorker();
+    await vi.advanceTimersByTimeAsync(15 * 60_000);
+    expect(state.remove).toHaveBeenCalledTimes(7);
   });
 });
 
@@ -291,7 +308,6 @@ describe("admin endpoint auth", () => {
 
   it("accepts correct Bearer token", async () => {
     selectQueue = Array(7).fill([]);
-    executeResults = Array(7).fill([]);
 
     process.env.ADMIN_API_KEY = "correct-key";
     const { adminRoutes } = await import("../../src/workers/retention.js");
@@ -308,7 +324,6 @@ describe("admin endpoint auth", () => {
 
   it("accepts raw token without Bearer prefix", async () => {
     selectQueue = Array(7).fill([]);
-    executeResults = Array(7).fill([]);
 
     process.env.ADMIN_API_KEY = "raw-token";
     const { adminRoutes } = await import("../../src/workers/retention.js");

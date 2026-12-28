@@ -16,7 +16,12 @@ const querySchema = z
       .string()
       .min(1)
       .max(200)
-      .regex(/^[^\x00-\x1f\x7f]+$/)
+      .refine((value) =>
+        Array.from(value).every((character) => {
+          const code = character.charCodeAt(0);
+          return code >= 32 && code !== 127;
+        }),
+      )
       .optional(),
     environment: z
       .string()

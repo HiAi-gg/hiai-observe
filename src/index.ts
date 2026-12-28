@@ -184,7 +184,7 @@ const app = new Elysia()
   .use(logsPlugin)
   .get("/api/observe/logs/stream", ({ request, set }) => {
     const url = new URL(request.url);
-    set.redirect = "/api/logs/stream" + url.search;
+    set.redirect = `/api/logs/stream${url.search}`;
   })
   .use(logsWsPlugin)
   .use(otlpRoutes)

@@ -1,6 +1,6 @@
 {
   "name": "hiai-observe",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Ask what broke, why, and what it cost: errors, traces, AI cost, logs, uptime and servers from your self-hosted HiAi Observe.",
   "author": {
     "name": "HiAi",

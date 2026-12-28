@@ -54,10 +54,10 @@ async function readCpuPercent(): Promise<{ total: number; cores: CpuCoreStats[] 
 
     for (const line of lines) {
       const match = line.match(/^(cpu\d*)\s+(.+)/);
-      if (!match) continue;
+      if (!match?.[1] || !match[2]) continue;
 
-      const cpuId = match[1]!;
-      const parts = match[2]!.split(/\s+/).map(Number);
+      const cpuId = match[1];
+      const parts = match[2].split(/\s+/).map(Number);
       const idle = (parts[3] ?? 0) + (parts[4] ?? 0);
       const total = parts.reduce((a, b) => a + b, 0);
 
@@ -98,8 +98,8 @@ async function readMemory(): Promise<{
     const values: Record<string, number> = {};
     for (const line of content.split("\n")) {
       const match = line.match(/^(\w+):\s+(\d+)/);
-      if (match) {
-        values[match[1]!] = parseInt(match[2]!, 10); // in kB
+      if (match?.[1] && match[2]) {
+        values[match[1]] = parseInt(match[2], 10); // in kB
       }
     }
     const total = (values.MemTotal || 0) / 1024;

@@ -102,7 +102,8 @@ const ConfigSchema = z.object({
   TRUST_PROXY: z.string().optional(),
 
   // ── Retention worker ────────────────────────────────────────────────────
-  RETENTION_DAYS: z.coerce.number().default(30),
+  RETENTION_DAYS: z.coerce.number().int().positive().default(30),
+  RETENTION_PRESERVE_BEFORE: z.iso.datetime().optional(),
 
   // ── External health pinger ──────────────────────────────────────────────
   HEALTH_PING_URL: z.string().optional(),

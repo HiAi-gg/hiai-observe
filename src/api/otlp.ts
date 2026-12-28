@@ -265,7 +265,7 @@ async function authorizeRequest(
 ): Promise<AuthOk | AuthErr> {
   const authKey =
     resolveApiKey(headers.authorization) ??
-    (headers["x-api-key"] ? { apiKey: headers["x-api-key"]! } : null);
+    (headers["x-api-key"] ? { apiKey: headers["x-api-key"] } : null);
   if (!authKey) {
     return { ok: false, status: 401, error: "Missing API key" };
   }

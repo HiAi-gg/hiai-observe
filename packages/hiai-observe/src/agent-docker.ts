@@ -6,7 +6,7 @@ type Stats = {
 };
 
 async function readDocker(path: string, signal: AbortSignal) {
-  const res = await fetch("http://localhost" + path, {
+  const res = await fetch(`http://localhost${path}`, {
     unix: "/var/run/docker.sock",
     redirect: "error",
     signal,

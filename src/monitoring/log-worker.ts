@@ -3,6 +3,7 @@ import { logger } from "../lib/logger.js";
 import { publishLog } from "../store/log-pubsub.js";
 import { insertLogs } from "../store/logs.js";
 import { recordWorkerRun } from "../workers/health.js";
+import { getLogHealth, logMetrics, recordDropped } from "./log-health.js";
 import type { LogContainer, LogEntry } from "./log-streamer.js";
 import { listContainers, startLogStreamer } from "./log-streamer.js";
 
@@ -62,6 +63,7 @@ async function insertWithSemaphore(
   const config = getMonitoringConfig();
   const max = config.logMaxConcurrentInserts;
 
+  logMetrics.pendingWrites += entries.length;
   if (max > 0) {
     while (inFlightInserts >= max) {
       await new Promise((r) => setTimeout(r, 50));
@@ -70,17 +72,26 @@ async function insertWithSemaphore(
 
   inFlightInserts++;
   try {
-    await insertLogs(entries);
-  } catch (err) {
-    logger.error("[log-worker] DB insert error", { err: String(err) });
-    await new Promise((r) => setTimeout(r, 100));
     try {
       await insertLogs(entries);
-    } catch (err2) {
-      logger.error("[log-worker] DB insert retry failed", { err: String(err2) });
+    } catch (error) {
+      logMetrics.lastFailureAt = Date.now();
+      logger.warn("[log-worker] DB insert failed, retrying", { error: String(error) });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      await insertLogs(entries);
     }
+    logMetrics.lastWriteAt = Date.now();
+    recordWorkerRun("log");
+  } catch (error) {
+    logMetrics.lastWriteFailureAt = logMetrics.lastFailureAt = Date.now();
+    recordDropped(entries.length);
+    logger.error("[log-worker] DB insert retry failed", {
+      error: String(error),
+      dropped: entries.length,
+    });
   } finally {
     inFlightInserts--;
+    logMetrics.pendingWrites -= entries.length;
   }
 }
 
@@ -89,7 +100,7 @@ function onBatch(entries: LogEntry[]): void {
 
   const levels = entries.map((e) => detectLevel(e.message, e.stream));
 
-  insertWithSemaphore(
+  void insertWithSemaphore(
     entries.map((e, i) => ({
       containerId: e.container_id,
       containerName: e.container_name,
@@ -103,8 +114,6 @@ function onBatch(entries: LogEntry[]): void {
   for (const [i, entry] of entries.entries()) {
     publishLog({ ...entry, level: levels[i] }).catch(() => {});
   }
-
-  recordWorkerRun("log");
 }
 
 export async function startLogWorker(): Promise<void> {
@@ -124,8 +133,15 @@ export async function startLogWorker(): Promise<void> {
       const filtered = filterContainers(containers, getMonitoringConfig().logContainerFilter);
       stream.syncContainers(filtered, discoveredAt);
       discoveredAt = started;
-      recordWorkerRun("log");
+      logMetrics.lastDiscoveryAt = Date.now();
+      logMetrics.discoveryFailedAt = 0;
+      // A quiet stream is healthy. A blocked or failed insert must not be
+      // reported as a successful write just because discovery worked.
+      if (!logMetrics.pendingWrites && getLogHealth().status === "ok") recordWorkerRun("log");
     } catch (error) {
+      if (stopped) return;
+      logMetrics.discoveryFailedAt ||= Date.now();
+      logMetrics.lastFailureAt = Date.now();
       logger.warn("[log-worker] Docker discovery failed; existing streams retained", {
         error: error instanceof Error ? error.message : "unknown",
       });

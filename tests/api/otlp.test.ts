@@ -324,8 +324,10 @@ describe("OTLP trace endpoint", () => {
   });
 
   it("counts explicit dependency failures only after the authenticated trace insert succeeds", async () => {
+    const [sample] = vi.mocked(parserModule.parseOTLPTraces)([], UUID);
+    if (!sample) throw new Error("Missing mock trace");
     const trace = {
-      ...vi.mocked(parserModule.parseOTLPTraces)([], UUID)[0]!,
+      ...sample,
       kind: "CLIENT",
       attributes: { "http.response.status_code": "502", "url.full": "https://private.test/SECRET" },
     };
@@ -339,19 +341,19 @@ describe("OTLP trace endpoint", () => {
       (await metricsPlugin.handle(new Request("http://localhost/metrics"))).text();
     const line =
       'hiai_observe_dependency_failures_total{source="otlp_client_span",signal="http_502"} ';
-    expect(await readMetrics()).toContain(line + "0");
+    expect(await readMetrics()).toContain(`${line}0`);
 
     vi.mocked(parserModule.parseOTLPTraces).mockReturnValueOnce([trace]);
     vi.mocked(tracesModule.insertTraces).mockRejectedValueOnce(
       new Error("synthetic store unavailable"),
     );
     expect((await otlpRoutes.handle(request())).status).toBe(500);
-    expect(await readMetrics()).toContain(line + "0");
+    expect(await readMetrics()).toContain(`${line}0`);
 
     vi.mocked(parserModule.parseOTLPTraces).mockReturnValueOnce([trace]);
     expect((await otlpRoutes.handle(request())).status).toBe(200);
     const metrics = await readMetrics();
-    expect(metrics).toContain(line + "1");
+    expect(metrics).toContain(`${line}1`);
     expect(metrics).not.toContain("SECRET");
   });
 

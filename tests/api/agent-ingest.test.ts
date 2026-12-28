@@ -57,7 +57,9 @@ vi.mock("../../src/lib/rbac.js", () => ({
 
 // Keep the actual authGuard middleware (we apply it manually in the test app).
 vi.mock("../../src/middleware/auth.js", async () => {
-  const actual = await vi.importActual<any>("../../src/middleware/auth.js");
+  const actual = await vi.importActual<typeof import("../../src/middleware/auth.js")>(
+    "../../src/middleware/auth.js",
+  );
   return actual;
 });
 

@@ -15,7 +15,7 @@
  * downstream routes that read both snake and camel query keys.
  */
 
-import { randomUUID } from "crypto";
+import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { Elysia } from "elysia";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

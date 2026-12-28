@@ -10,7 +10,7 @@ export function hasEncryptionKey(): boolean {
 }
 
 function getKey(): Buffer {
-  const hex = config.ENCRYPTION_KEY!;
+  const hex = config.ENCRYPTION_KEY ?? "";
   const raw = Buffer.from(hex, "hex");
   if (raw.length !== 32)
     throw new Error(`${KEY_ENV} must be 64 hex characters (32 bytes for AES-256)`);
@@ -28,7 +28,7 @@ export function encrypt(plaintext: string): string {
 }
 
 export function decrypt(ciphertext: string): string {
-  if (!ciphertext || !ciphertext.includes(":") || !hasEncryptionKey()) return ciphertext;
+  if (!ciphertext?.includes(":") || !hasEncryptionKey()) return ciphertext;
   const key = getKey();
   const parts = ciphertext.split(":");
   if (parts.length !== 3) return ciphertext;

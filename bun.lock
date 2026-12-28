@@ -12,6 +12,7 @@
         "drizzle-orm": "0.45.4",
         "elysia": "1.4.34",
         "ioredis": "6.2.0",
+        "nodemailer": "11.4.1",
         "postgres": "4.4.0",
         "protobufjs": "8.8.1",
         "zod": "4.6.7",
@@ -30,7 +31,7 @@
     },
     "packages/hiai-observe": {
       "name": "@hiai-gg/hiai-observe",
-      "version": "0.3.2",
+      "version": "0.3.3",
       "bin": {
         "hiai-observe": "./dist/cli.js",
         "hiai-observe-mcp": "./dist/mcp.js",
@@ -676,6 +677,8 @@
     "nanostores": ["nanostores@1.5.3", "", {}, "sha512-rQLB6eV4f2AW/n3L0JmwCROpaisYy9EDEADvEFSd1C/qG8hB6O5TPlh9A791JRbJr4CnMQBzptDcvD9OR1+6WA=="],
 
     "negotiator": ["negotiator@1.0.0", "", {}, "sha512-8Ofs/AUQh8MaEcrlq5xOX0CQ9ypTF5dl78mjlMNfOK08fzpgTHQRQPBxcPlEtIw0yRpws+Zo/3r+5WRby7u3Gg=="],
+
+    "nodemailer": ["nodemailer@11.4.1", "", {}, "sha512-Vfj6SpGMgdMBoWm9YD3Z90aNNc8Aln5fUYFeaBebKzcAsgTJ1oBqqW/QqtQOHVbBlyMkl+6W/1ms2B7tz7K+zg=="],
 
     "npm-run-path": ["npm-run-path@6.0.0", "", { "dependencies": { "path-key": "^4.0.0", "unicorn-magic": "^0.3.0" } }, "sha512-9qny7Z9DsQU8Ou39ERsPU4OZQlSTP47ShQzuKZ6PRXpYLtIFgl/DEBYEXKlvcEa+9tHVcK8CF81Y2V72qaZhWA=="],
 

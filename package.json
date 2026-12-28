@@ -1,6 +1,6 @@
 {
   "name": "hiai-observe",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "type": "module",
   "workspaces": [
     "packages/hiai-observe"
@@ -35,6 +35,7 @@
     "drizzle-orm": "0.45.4",
     "elysia": "1.4.34",
     "ioredis": "6.2.0",
+    "nodemailer": "11.4.1",
     "postgres": "4.4.0",
     "protobufjs": "8.8.1",
     "zod": "4.6.7"

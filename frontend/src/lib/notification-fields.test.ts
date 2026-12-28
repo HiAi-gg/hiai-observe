@@ -15,3 +15,12 @@ test("Gotify only submits its server and token, even with other inputs present",
   for (const key of ["token", "userKey", "botToken", "pass", "webhookUrl", "url", "routingKey"])
     expect(notificationInputType(key)).toBe("password");
 });
+
+test("the default recipient is an email field, readable while typing", () => {
+  expect(notificationInputType("to")).toBe("email");
+  const data = new FormData();
+  data.set("to", "oncall@example.com");
+  expect(notificationFields([{ key: "to", required: false }], data)).toEqual({
+    to: "oncall@example.com",
+  });
+});

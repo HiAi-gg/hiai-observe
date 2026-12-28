@@ -72,18 +72,18 @@ describe("GET /api/notifications", () => {
 });
 
 describe("PUT /api/notifications/email", () => {
-  it("rejects a default recipient that is not an email address", async () => {
-    const res = await notificationsRoutes.handle(
-      new Request("http://localhost/api/notifications/email", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          projectId: "p1",
-          config: { host: "smtp.example.com", to: "not-an-address" },
+  it.each(["not-an-address", "oncall@example.com "])(
+    "rejects the default recipient %j",
+    async (to) => {
+      const res = await notificationsRoutes.handle(
+        new Request("http://localhost/api/notifications/email", {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ projectId: "p1", config: { host: "smtp.example.com", to } }),
         }),
-      }),
-    );
-    expect(res.status).toBe(400);
-    expect((await res.json()).error).toContain("email address");
-  });
+      );
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toContain("email address");
+    },
+  );
 });

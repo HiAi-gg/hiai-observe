@@ -137,7 +137,7 @@ export const notificationsRoutes = new Elysia({ prefix: "/api/notifications" })
         return { error: `Invalid channel. Must be: ${VALID_CHANNELS.join(", ")}` };
       }
 
-      const recipient = body.config.to?.trim();
+      const recipient = body.config.to;
       if (params.channel === "email" && recipient && !EMAIL_ADDRESS.test(recipient)) {
         set.status = 400;
         return { error: "Default recipient must be an email address" };

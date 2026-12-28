@@ -149,7 +149,9 @@ function buildSchemas(): Record<string, unknown> {
           enum: [
             "error_rate",
             "uptime_down",
+            "uptime_missing",
             "resource_threshold",
+            "trace_count",
             "trace_error",
             "token_usage",
             "ai_cost",
@@ -542,15 +544,23 @@ function buildPaths(): Record<string, unknown> {
 
   return {
     // Health
+    "/api/ready": {
+      get: {
+        tags: ["Health"],
+        summary: "Worker and dependency readiness",
+        security: [],
+        responses: {
+          200: { description: "Ready" },
+          503: { description: "Degraded or unavailable" },
+        },
+      },
+    },
     "/api/health": {
       get: {
         tags: ["Health"],
         summary: "Health check (canonical HiAi ecosystem endpoint)",
         description:
-          "Canonical HiAi ecosystem health endpoint. Returns service status, " +
-          "version, uptime, memory, disk, dependencies (postgres/redis/disk), " +
-          "worker health, and last error. Returns 503 when both postgres and " +
-          "redis are unavailable.",
+          "Returns status and version. Worker failures degrade status. Use /api/ready for strict dependency checks.",
         security: [],
         responses: {
           200: {
@@ -893,7 +903,13 @@ function buildPaths(): Record<string, unknown> {
       get: {
         tags: ["Alerts"],
         summary: "List alert trigger history",
-        parameters: [queryStr("alertId"), queryStr("limit"), queryStr("offset")],
+        parameters: [
+          queryStr("alertId"),
+          queryStr("projectId"),
+          queryStr("from"),
+          queryStr("limit"),
+          queryStr("offset"),
+        ],
         responses: {
           200: {
             description: "Alert history",
@@ -922,6 +938,7 @@ function buildPaths(): Record<string, unknown> {
       post: {
         tags: ["Alerts"],
         summary: "Test all active alerts",
+        parameters: [queryStr("projectId")],
         responses: { 200: { description: "Test results" } },
       },
     },

@@ -105,11 +105,7 @@ export async function runTcpCheck(opts: TcpCheckOptions): Promise<TcpCheckResult
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   let timedOut = false;
-  // The socket interface is only declared inside `declare module "bun"`,
-  // not on the global `Bun` namespace, so we type the orphan as `unknown`
-  // and cast at the single call site.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  let openedSocket: any = null;
+  const connection: { socket?: Pick<Awaited<ReturnType<typeof Bun.connect>>, "end"> } = {};
 
   try {
     // Kick off the native connect. Attach .catch() up-front so any late
@@ -122,7 +118,7 @@ export async function runTcpCheck(opts: TcpCheckOptions): Promise<TcpCheckResult
         data() {},
         error() {},
         open(socket) {
-          openedSocket = socket;
+          connection.socket = socket;
         },
         close() {},
       },
@@ -159,9 +155,9 @@ export async function runTcpCheck(opts: TcpCheckOptions): Promise<TcpCheckResult
     // If we timed out, the connect may have *just* succeeded in the
     // background. Best-effort close the orphan socket so it doesn't
     // leak an FD.
-    if (timedOut && openedSocket) {
+    if (timedOut && connection.socket) {
       try {
-        openedSocket.end();
+        connection.socket.end();
       } catch {
         /* ignore */
       }

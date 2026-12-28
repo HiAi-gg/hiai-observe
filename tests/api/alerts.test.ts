@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createChain, createStoreMock, type Rows } from "./query-mock.js";
 
 const ALERT_ID = "550e8400-e29b-41d4-a716-446655440000";
 const PROJECT_ID = "660e8400-e29b-41d4-a716-446655440001";
@@ -26,41 +27,9 @@ const mockHistoryEntry = {
   context: { currentValue: 15, threshold: 10 },
 };
 
-// ── Create a reusable chainable mock helper ───────────────────────────
-function createChain(result: any) {
-  const chain: any = {};
-  const methods = [
-    "from",
-    "where",
-    "orderBy",
-    "limit",
-    "offset",
-    "returning",
-    "set",
-    "values",
-    "for",
-    "delete",
-    "groupBy",
-  ];
-  for (const m of methods) {
-    chain[m] = vi.fn().mockReturnValue(chain);
-  }
-  chain.then = (resolve: Function, reject?: Function) =>
-    Promise.resolve(result).then(resolve, reject);
-  return chain;
-}
-
 // ── Mock db ───────────────────────────────────────────────────────────
-vi.mock("../../src/store/db.js", () => {
-  const db: any = {
-    select: vi.fn(),
-    insert: vi.fn(),
-    update: vi.fn(),
-    delete: vi.fn(),
-    transaction: vi.fn((fn: any) => fn(db)), // tx === db so mock chains apply inside transactions
-  };
-  return { db };
-});
+const { db, mockSelectSequence } = createStoreMock();
+vi.mock("../../src/store/db.js", () => ({ db }));
 
 // ── Mock schema ───────────────────────────────────────────────────────
 vi.mock("../../src/store/schema.js", () => ({
@@ -88,10 +57,10 @@ vi.mock("../../src/store/schema.js", () => ({
 
 // ── Mock drizzle-orm ─────────────────────────────────────────────────
 vi.mock("drizzle-orm", () => ({
-  eq: vi.fn((col: any, val: any) => ({ col, val, op: "eq" })),
-  and: vi.fn((...args: any[]) => ({ args, op: "and" })),
-  ilike: vi.fn((col: any, val: any) => ({ col, val, op: "ilike" })),
-  desc: vi.fn((col: any) => ({ col, op: "desc" })),
+  eq: vi.fn((col: unknown, val: unknown) => ({ col, val, op: "eq" })),
+  and: vi.fn((...args: unknown[]) => ({ args, op: "and" })),
+  ilike: vi.fn((col: unknown, val: unknown) => ({ col, val, op: "ilike" })),
+  desc: vi.fn((col: unknown) => ({ col, op: "desc" })),
   count: vi.fn(() => ({ op: "count" })),
 }));
 
@@ -99,36 +68,27 @@ vi.mock("drizzle-orm", () => ({
 vi.mock("../../src/alerts/dispatcher.js", () => ({
   testAlert: vi.fn().mockResolvedValue({
     alertId: "550e8400-e29b-41d4-a716-446655440000",
+    delivery: "delivered",
     channels: [{ type: "telegram", target: "12345", ok: true }],
   }),
 }));
 
 // ── Capture mocked modules ───────────────────────────────────────────
-const dbModule = await import("../../src/store/db.js");
 const dispatcherModule = await import("../../src/alerts/dispatcher.js");
 
 // ── Import routes AFTER mocks ─────────────────────────────────────────
 const { alertsRoutes } = await import("../../src/api/alerts.js");
 
-// ── Helper: set up db.select to return results in sequence ───────────
-function mockSelectSequence(results: any[]) {
-  let callIdx = 0;
-  vi.mocked(dbModule.db.select).mockImplementation(() => {
-    const idx = callIdx++;
-    return createChain(results[Math.min(idx, results.length - 1)]);
-  });
+function mockInsert(returningValue: typeof mockAlert) {
+  db.insert.mockReturnValue(createChain([returningValue]));
 }
 
-function mockInsert(returningValue: any) {
-  vi.mocked(dbModule.db.insert).mockReturnValue(createChain([returningValue]) as any);
-}
-
-function mockUpdate(returningValue: any[] = []) {
-  vi.mocked(dbModule.db.update).mockReturnValue(createChain(returningValue) as any);
+function mockUpdate(returningValue: Rows = []) {
+  db.update.mockReturnValue(createChain(returningValue));
 }
 
 function mockDelete() {
-  vi.mocked(dbModule.db.delete).mockReturnValue(createChain(undefined) as any);
+  db.delete.mockReturnValue(createChain(undefined));
 }
 
 describe("alerts API routes", () => {
@@ -137,6 +97,7 @@ describe("alerts API routes", () => {
     // Restore default testAlert behavior
     vi.mocked(dispatcherModule.testAlert).mockResolvedValue({
       alertId: ALERT_ID,
+      delivery: "delivered",
       channels: [{ type: "telegram", target: "12345", ok: true }],
     });
   });
@@ -323,7 +284,7 @@ describe("alerts API routes", () => {
       expect(body.deleted).toBe(true);
 
       // Should delete history first, then alert
-      expect(dbModule.db.delete).toHaveBeenCalledTimes(2);
+      expect(db.delete).toHaveBeenCalledTimes(2);
     });
 
     it("returns 404 for non-existent alert", async () => {
@@ -355,6 +316,7 @@ describe("alerts API routes", () => {
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.alertId).toBe(ALERT_ID);
+      expect(body.delivery).toBe("delivered");
       expect(body.channels).toHaveLength(1);
       expect(body.channels[0].ok).toBe(true);
 
@@ -405,7 +367,7 @@ describe("alerts API routes", () => {
       expect(body.channels).toBeDefined();
       expect(body.channels.length).toBeGreaterThanOrEqual(3);
 
-      const types = body.channels.map((c: any) => c.type);
+      const types = body.channels.map((c: { type: string }) => c.type);
       expect(types).toContain("telegram");
       expect(types).toContain("discord");
       expect(types).toContain("email");

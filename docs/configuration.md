@@ -28,7 +28,7 @@ These variables exist only in the Compose files.
 |---|---|---|
 | `OBSERVE_DATABASE_URL` | bundled PostgreSQL | Use your own database. `DATABASE_URL` from `.env` is ignored by Compose |
 | `OBSERVE_REDIS_URL` | bundled Redis | Use your own Redis. `REDIS_URL` from `.env` is ignored by Compose |
-| `OBSERVE_IMAGE` | `vgalibov/hiai-observe:0.3.2` | Image to run, for example a digest |
+| `OBSERVE_IMAGE` | `vgalibov/hiai-observe:0.3.3` | Image to run, for example a digest |
 | `OBSERVE_BIND` | `127.0.0.1` | Address of the published port (`docker-compose.yml`) |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | `observe`, `observe`, `hiai_observe` | Bundled database (`docker-compose.yml`) |
 | `DOMAIN`, `DB_PASS`, `REDIS_PASS` | required | `docker-compose.prod.yml` |
@@ -71,7 +71,7 @@ These variables exist only in the Compose files.
 | `TELEGRAM_CHAT_ID` | No | — | Telegram chat/channel ID for alerts |
 | `DISCORD_WEBHOOK_URL` | No | — | Discord webhook URL for alerts |
 | `SMTP_HOST` | No | — | SMTP server hostname |
-| `SMTP_PORT` | No | `587` | SMTP port |
+| `SMTP_PORT` | No | `587` | SMTP port. Requires TLS on 465 or STARTTLS on other ports. Use a valid server certificate. |
 | `SMTP_USER` | No | — | SMTP username |
 | `SMTP_PASS` | No | — | SMTP password |
 | `SMTP_FROM` | No | — | From address for alert emails |
@@ -91,7 +91,8 @@ These variables exist only in the Compose files.
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
-| `RETENTION_DAYS` | No | `30` | Days to keep old data. Runs daily cleanup at 3 AM UTC |
+| `RETENTION_DAYS` | No | `30` | Default retention in days. The worker checks for overdue cleanup after startup and every 15 minutes. A successful cycle is valid for 24 hours. |
+| `RETENTION_PRESERVE_BEFORE` | No | — | ISO UTC timestamp. Automatic and manual cleanup preserve records dated strictly before this instant. Set before upgrading to protect existing history. Removing it allows expired rows to be deleted on the next run. |
 
 ### Security & Auth
 

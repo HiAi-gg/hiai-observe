@@ -61,7 +61,7 @@ describe("collectDockerStats", () => {
 
       expect(Array.isArray(result)).toBe(true);
       if (result.length > 0) {
-        const container = result[0]!;
+        const container = result[0];
         expect(container).toHaveProperty("id");
         expect(container).toHaveProperty("name", "test-container");
         expect(container).toHaveProperty("image", "nginx:latest");

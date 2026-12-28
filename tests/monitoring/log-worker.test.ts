@@ -1,17 +1,26 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { getLogHealth } from "../../src/monitoring/log-health.js";
+import type { LogEntry } from "../../src/monitoring/log-streamer.js";
 
 const docker = vi.hoisted(() => ({
   list: vi.fn(),
+  insert: vi.fn(),
+  onBatch: vi.fn(),
   sync: vi.fn(),
   stop: vi.fn(),
 }));
 
 vi.mock("../../src/monitoring/log-streamer.js", () => ({
   listContainers: docker.list,
-  startLogStreamer: () => ({ syncContainers: docker.sync, stop: docker.stop }),
+  startLogStreamer: (onBatch: (entries: LogEntry[]) => void) => {
+    docker.onBatch.mockImplementation(onBatch);
+    return { syncContainers: docker.sync, stop: docker.stop };
+  },
 }));
-vi.mock("../../src/store/logs.js", () => ({ insertLogs: vi.fn() }));
-vi.mock("../../src/store/log-pubsub.js", () => ({ publishLog: vi.fn() }));
+vi.mock("../../src/store/logs.js", () => ({ insertLogs: docker.insert }));
+vi.mock("../../src/store/log-pubsub.js", () => ({
+  publishLog: vi.fn().mockResolvedValue(undefined),
+}));
 
 import { startLogWorker, stopLogWorker } from "../../src/monitoring/log-worker.js";
 
@@ -47,4 +56,37 @@ it("rediscovers changed container IDs and retains streams on an unavailable Dock
   await vi.advanceTimersByTimeAsync(30_000);
   expect(docker.list).toHaveBeenCalledTimes(3);
   expect(docker.stop).toHaveBeenCalledTimes(1);
+});
+it("distinguishes discovery from committed writes and counts failed batches exactly once", async () => {
+  const entry = {
+    id: "sample",
+    container_id: "1",
+    container_name: "unit",
+    stream: "stdout",
+    timestamp: new Date().toISOString(),
+    message: "sample",
+  };
+  docker.list.mockResolvedValue([]);
+  docker.insert
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce(undefined);
+  await startLogWorker();
+  const before = getLogHealth();
+  docker.onBatch([entry, entry]);
+  expect(getLogHealth().pendingWrites).toBe(2);
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(getLogHealth()).toMatchObject({
+    lastWriteAt: before.lastWriteAt,
+    status: "degraded",
+    dropped: before.dropped + 2,
+    pendingWrites: 0,
+    lastDiscoveryAt: Date.now(),
+  });
+  docker.onBatch([entry]);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(getLogHealth().lastWriteAt).toBe(Date.now() - 1);
+  await vi.advanceTimersByTimeAsync(31_000);
+  expect(getLogHealth().status).toBe("ok");
+  expect(docker.insert).toHaveBeenCalledTimes(3);
 });

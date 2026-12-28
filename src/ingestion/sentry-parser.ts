@@ -143,10 +143,9 @@ function parseExceptionChain(event: SentryEvent): ExceptionChainEntry[] {
 }
 
 function parseException(event: SentryEvent): ParsedEvent["exception"] {
-  const values = event.exception?.values ?? [];
-  if (values.length === 0) return null;
   // Pick the LAST exception as primary (outermost, most relevant)
-  const exc = values[values.length - 1]!;
+  const exc = event.exception?.values?.at(-1);
+  if (!exc) return null;
   return {
     type: exc.type ?? "Error",
     value: exc.value ?? "",

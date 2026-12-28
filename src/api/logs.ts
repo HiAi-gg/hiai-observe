@@ -2,6 +2,7 @@ import { and, eq, gte, sql } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 import { lookupProject, resolveApiKey } from "../lib/auth.js";
 import { applyScope, isScope } from "../lib/project-scope.js";
+import type { LogEntry } from "../monitoring/log-streamer.js";
 import { db } from "../store/db.js";
 import { subscribeAllLogs, subscribeLogs } from "../store/log-pubsub.js";
 import {
@@ -207,11 +208,10 @@ export const logsPlugin = new Elysia({ prefix: "/api/logs" })
   .get(
     "/stream",
     async ({ query, request, set }) => {
+      const headerKey = request.headers.get("x-api-key");
       const parsed =
         resolveApiKey(request.headers.get("authorization") ?? undefined) ??
-        (request.headers.get("x-api-key")
-          ? { apiKey: request.headers.get("x-api-key")!.trim() }
-          : null);
+        (headerKey ? { apiKey: headerKey.trim() } : null);
       if (!parsed) {
         set.status = 401;
         return { error: "Authentication required via Authorization or X-Api-Key" };
@@ -230,18 +230,20 @@ export const logsPlugin = new Elysia({ prefix: "/api/logs" })
 
       set.headers["Content-Type"] = "text/event-stream";
       set.headers["Cache-Control"] = "no-cache";
-      set.headers["Connection"] = "keep-alive";
+      set.headers.Connection = "keep-alive";
 
       const container = query.container;
       const scopedProjectId = scope.projectId;
       const admin = scope.admin;
 
       let unsub: (() => void) | undefined;
-      let pingInterval: any;
+      let pingInterval: ReturnType<typeof setInterval> | undefined;
 
       const stream = new ReadableStream({
         async start(controller) {
-          const sendLog = (entry: any) => {
+          const sendLog = (
+            entry: LogEntry & { projectId?: string | null; project_id?: string | null },
+          ) => {
             if (
               container &&
               entry.container_id !== container &&

@@ -20,11 +20,7 @@ export async function runPingCheck(config: PingCheckConfig): Promise<CheckResult
   for (const port of ports) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let timedOut = false;
-    // See tcp-check.ts — the Socket interface is not on the global `Bun`
-    // namespace, so we store the orphan as `unknown` and cast at the
-    // single call site.
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let openedSocket: any = null;
+    const connection: { socket?: Pick<Awaited<ReturnType<typeof Bun.connect>>, "end"> } = {};
     try {
       // Kick off the connect. Attach .catch() up-front so a late rejection
       // from the orphan connect (after our timer wins) is swallowed — this
@@ -37,7 +33,7 @@ export async function runPingCheck(config: PingCheckConfig): Promise<CheckResult
           data() {},
           error() {},
           open(socket) {
-            openedSocket = socket;
+            connection.socket = socket;
           },
           close() {},
         },
@@ -71,9 +67,9 @@ export async function runPingCheck(config: PingCheckConfig): Promise<CheckResult
       };
     } catch {
       if (timer) clearTimeout(timer);
-      if (timedOut && openedSocket) {
+      if (timedOut && connection.socket) {
         try {
-          openedSocket.end();
+          connection.socket.end();
         } catch {
           /* ignore */
         }

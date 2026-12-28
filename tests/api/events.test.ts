@@ -18,46 +18,25 @@
 
 import { Elysia } from "elysia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createChain, type Rows } from "./query-mock.js";
 
 // ── Constants ────────────────────────────────────────────────────────
 const EVENT_ID = "770e8400-e29b-41d4-a716-446655440002";
 const ISSUE_ID = "550e8400-e29b-41d4-a716-446655440000";
 const PROJECT_ID = "660e8400-e29b-41d4-a716-446655440001";
 
-// ── Drizzle chain helpers ────────────────────────────────────────────
-function makeChain(result: any): any {
-  const chain: any = {};
-  for (const m of [
-    "from",
-    "where",
-    "orderBy",
-    "limit",
-    "offset",
-    "returning",
-    "set",
-    "values",
-    "delete",
-    "groupBy",
-  ]) {
-    chain[m] = vi.fn(() => chain);
-  }
-  chain.then = (resolve: Function, reject?: Function) =>
-    Promise.resolve(result).then(resolve, reject ?? ((v) => v as never));
-  return chain;
-}
-
 // ── Queue-based mock so parallel Promise.all() gets rows + count in order ──
-let queue: any[][] = [];
-const enqueue = (...results: any[][]) => queue.push(...results);
+let queue: Rows[] = [];
+const enqueue = (...results: Rows[]) => queue.push(...results);
 
 const dbMock = {
   select: vi.fn(() => {
     const next = queue.shift() ?? [];
-    return makeChain(next);
+    return createChain(next);
   }),
-  insert: vi.fn(() => makeChain([])),
-  update: vi.fn(() => makeChain([])),
-  delete: vi.fn(() => makeChain(undefined)),
+  insert: vi.fn(() => createChain([])),
+  update: vi.fn(() => createChain([])),
+  delete: vi.fn(() => createChain(undefined)),
 };
 
 vi.mock("../../src/store/db.js", () => ({ db: dbMock }));
@@ -73,17 +52,19 @@ vi.mock("../../src/lib/rbac.js", () => ({
 }));
 
 vi.mock("../../src/middleware/auth.js", async () => {
-  const actual = await vi.importActual<any>("../../src/middleware/auth.js");
+  const actual = await vi.importActual<typeof import("../../src/middleware/auth.js")>(
+    "../../src/middleware/auth.js",
+  );
   return actual;
 });
 
 vi.mock("drizzle-orm", () => ({
-  eq: vi.fn((col: any, val: any) => ({ col, val, op: "eq" })),
-  and: vi.fn((...args: any[]) => ({ args, op: "and" })),
-  desc: vi.fn((col: any) => ({ col, op: "desc" })),
+  eq: vi.fn((col: unknown, val: unknown) => ({ col, val, op: "eq" })),
+  and: vi.fn((...args: unknown[]) => ({ args, op: "and" })),
+  desc: vi.fn((col: unknown) => ({ col, op: "desc" })),
   count: vi.fn(() => ({ op: "count" })),
-  gte: vi.fn((col: any, val: any) => ({ col, val, op: "gte" })),
-  sql: vi.fn((strings: TemplateStringsArray, ...values: any[]) => ({
+  gte: vi.fn((col: unknown, val: unknown) => ({ col, val, op: "gte" })),
+  sql: vi.fn((strings: TemplateStringsArray, ...values: unknown[]) => ({
     op: "sql",
     strings,
     values,

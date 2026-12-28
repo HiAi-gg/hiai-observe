@@ -5,8 +5,10 @@
  * Loads channel config from DB first, falls back to .env.
  */
 
+import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { logger } from "../lib/logger.js";
+import { decryptConfig } from "../lib/notification-config.js";
 import { db } from "../store/db.js";
 import { alertHistory, notificationConfig } from "../store/schema.js";
 import { sendDiscordAlert } from "./notifiers/discord.js";
@@ -23,26 +25,8 @@ import type { AlertChannel, AlertEvaluationResult, AlertRule } from "./rules-eng
 
 export interface DispatchResult {
   alertId: string;
+  delivery: "journal" | "delivered" | "partial" | "failed";
   channels: Array<{ type: string; target: string; ok: boolean; error?: string }>;
-}
-
-async function getChannelConfig(
-  projectId: string,
-  channel: string,
-): Promise<Record<string, string> | null> {
-  const [row] = await db
-    .select()
-    .from(notificationConfig)
-    .where(
-      and(
-        eq(notificationConfig.projectId, projectId),
-        eq(notificationConfig.channel, channel),
-        eq(notificationConfig.enabled, true),
-      ),
-    )
-    .limit(1);
-
-  return row?.config ?? null;
 }
 
 const SEVERITY_EMOJI: Record<string, string> = {
@@ -55,83 +39,125 @@ const SEVERITY_EMOJI: Record<string, string> = {
 export async function dispatchAlert(
   rule: AlertRule,
   result: AlertEvaluationResult,
-  overrideStatus?: "critical" | "warning" | "recovered",
+  overrideStatus?: "critical" | "warning" | "recovered" | "test",
 ): Promise<DispatchResult> {
   const timestamp = new Date();
-  const channelResults: DispatchResult["channels"] = [];
-
-  // Use rule's computed severity (auto-escalated by rules engine),
-  // fall back to override, then rule default
-  const status: "critical" | "warning" | "recovered" =
-    overrideStatus ?? (rule.severity as "critical" | "warning") ?? "warning";
-
-  // Use per-alert channels if configured, otherwise fall back to project-level
-  let channelsToUse = rule.channels;
-  if (channelsToUse.length === 0) {
-    const projectConfigs = await db
-      .select()
-      .from(notificationConfig)
-      .where(
-        and(eq(notificationConfig.projectId, rule.projectId), eq(notificationConfig.enabled, true)),
-      );
-    channelsToUse = projectConfigs
-      .map((c) => ({
-        type: c.channel as AlertChannel["type"],
-        target: extractTarget(c.channel, c.config),
-      }))
-      .filter((c) => c.target.length > 0);
-  }
-
-  for (const channel of channelsToUse) {
-    const dbConfig = await getChannelConfig(rule.projectId, channel.type);
-
-    const emoji = SEVERITY_EMOJI[status] ?? SEVERITY_EMOJI.warning;
-
-    const delivery = await deliverToChannel(
-      channel,
-      {
-        title: `${emoji} ${rule.name}`,
-        status,
-        details: result.message,
-        currentValue: result.currentValue,
-        threshold: result.threshold,
-        ruleName: rule.name,
-        timestamp,
-      },
-      dbConfig,
-    );
-
-    channelResults.push({
-      type: channel.type,
-      target: channel.target,
-      ...delivery,
-    });
-  }
-
+  const id = randomUUID();
+  const status =
+    overrideStatus === "recovered"
+      ? "recovered"
+      : rule.severity === "critical" || overrideStatus === "critical"
+        ? "critical"
+        : "warning";
+  const context = {
+    ruleName: rule.name,
+    condition: rule.condition,
+    status:
+      overrideStatus === "test"
+        ? "test"
+        : status === "recovered"
+          ? "recovered"
+          : result.monitorId
+            ? "down"
+            : "triggered",
+    monitorId: result.monitorId,
+    findingIds: result.findingIds,
+    result,
+  };
+  // Persist the observation before contacting any external service. No targets,
+  // credentials, or raw provider errors are stored in the shared history.
   await db.insert(alertHistory).values({
+    id,
     alertId: rule.id,
     triggeredAt: timestamp,
-    context: {
-      condition: rule.condition,
-      result: {
-        currentValue: result.currentValue,
-        threshold: result.threshold,
-        message: result.message,
+    context: { ...context, delivery: "pending", channelResults: [] },
+  });
+  const channels: DispatchResult["channels"] = [];
+  let configFailed = false;
+  try {
+    const rows = await db
+      .select()
+      .from(notificationConfig)
+      .where(eq(notificationConfig.projectId, rule.projectId));
+    const settings = new Map(rows.map((row) => [row.channel, row]));
+    const targets = rule.channels.length
+      ? rule.channels
+      : rows
+          .filter((row) => row.enabled !== false)
+          .map((row) => ({ type: row.channel as AlertChannel["type"], target: "" }));
+    for (const channel of targets) {
+      const row = settings.get(channel.type);
+      if (row?.enabled === false) continue;
+      try {
+        const config = row ? decryptConfig(row.config) : null;
+        const target = channel.target || extractTarget(channel.type, config);
+        if (!target) continue;
+        const payload: DeliveryPayload = {
+          title: `${SEVERITY_EMOJI[status]} ${rule.name}`,
+          status,
+          details: result.message,
+          currentValue: result.currentValue,
+          threshold: result.threshold,
+          ruleName: rule.name,
+          timestamp,
+        };
+        const send = async () => {
+          try {
+            return await deliverToChannel({ type: channel.type, target }, payload, config);
+          } catch {
+            return { ok: false, error: "Delivery failed" };
+          }
+        };
+        let delivery = await send();
+        // Retry explicit transient rejections only. A timeout may already have delivered.
+        if (!delivery.ok && /\b(429|502|503|504)\b/.test(delivery.error ?? "")) {
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          delivery = await send();
+        }
+        channels.push({
+          type: channel.type,
+          target: "",
+          ok: delivery.ok,
+          ...(delivery.ok ? {} : { error: "Delivery failed" }),
+        });
+      } catch {
+        channels.push({
+          type: channel.type,
+          target: "",
+          ok: false,
+          error: "Invalid channel configuration",
+        });
+      }
+    }
+  } catch {
+    configFailed = true;
+  }
+  const successes = channels.filter((c) => c.ok).length;
+  const delivery = configFailed
+    ? "failed"
+    : !channels.length
+      ? "journal"
+      : successes === channels.length
+        ? "delivered"
+        : successes
+          ? "partial"
+          : "failed";
+  await db
+    .update(alertHistory)
+    .set({
+      context: {
+        ...context,
+        delivery,
+        channelResults: channels.map(({ type, ok }) => ({ type, ok })),
       },
-      ...(result.findingIds && { findingIds: result.findingIds }),
-      channelResults,
-    },
-  });
-
-  logger.info("[Alert Dispatcher] dispatched", {
-    rule: rule.name,
-    channels: channelResults.length,
-  });
-
-  return {
+    })
+    .where(and(eq(alertHistory.id, id), eq(alertHistory.alertId, rule.id)));
+  logger.info("[Alert Dispatcher] recorded", {
     alertId: rule.id,
-    channels: channelResults,
-  };
+    delivery,
+    channels: channels.length,
+  });
+  return { alertId: rule.id, delivery, channels };
 }
 
 interface DeliveryPayload {
@@ -236,5 +262,5 @@ export async function testAlert(rule: AlertRule): Promise<DispatchResult> {
     message: "This is a test alert from HiAi Observe",
   };
 
-  return dispatchAlert(rule, result);
+  return dispatchAlert(rule, result, "test");
 }

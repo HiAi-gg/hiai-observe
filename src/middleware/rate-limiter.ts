@@ -253,6 +253,7 @@ export const rateLimiterPlugin = new Elysia()
     // rate limits instead.
     if (
       path === "/api/health" ||
+      path === "/api/ready" ||
       path === "/health" ||
       path === "/metrics" ||
       path === "/status" ||

@@ -1,6 +1,6 @@
 {
   "name": "hiai-observe",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Ask what broke, why, and what it cost: errors, traces, AI cost, logs, uptime and servers from your self-hosted HiAi Observe.",
   "author": {
     "name": "HiAi",
@@ -43,7 +43,7 @@
   "mcpServers": {
     "hiai-observe": {
       "command": "npx",
-      "args": ["-y", "-p", "@hiai-gg/hiai-observe@0.3.2", "hiai-observe-mcp"],
+      "args": ["-y", "-p", "@hiai-gg/hiai-observe@0.3.3", "hiai-observe-mcp"],
       "env": {
         "HIAI_OBSERVE_URL": "${user_config.url}",
         "HIAI_OBSERVE_API_KEY": "${user_config.api_key}",

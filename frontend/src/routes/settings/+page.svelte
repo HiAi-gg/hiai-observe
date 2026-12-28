@@ -1,6 +1,7 @@
 <script lang="ts">
 import ConfirmDialog from "#lib/adapters/ConfirmDialogAdapter.svelte";
 import { type AlertChannel, alertChannels, targetHint } from "#lib/alert-channels.js";
+import { testSummary } from "#lib/alert-history.js";
 import {
   type AlertRule,
   createAlert,
@@ -12,6 +13,7 @@ import {
   getProjects,
   type Project,
   rotateApiKey,
+  testAlert,
 } from "#lib/api.js";
 import { apiKey, currentProject, showToast } from "#lib/stores.svelte.js";
 
@@ -25,7 +27,10 @@ let newAlertMetric = $state("error_rate");
 let newAlertOperator = $state<"gt" | "gte" | "lt" | "lte">("gt");
 let newAlertThreshold = $state(10);
 let newAlertDuration = $state(300);
-let newAlertChannel = $state<AlertChannel>("telegram");
+let newAlertChannel = $state<AlertChannel | "">("");
+let sending = $state("");
+let creating = $state(false);
+let alertRequest = 0;
 let newAlertTarget = $state("");
 let newProjectName = $state("");
 let newProjectKey = $state<string | null>(null);
@@ -38,19 +43,26 @@ let showDeleteProject = $state(false);
 let showDeleteAlert = $state(false);
 
 async function loadAlerts() {
+  const version = ++alertRequest;
   try {
     loading = true;
     error = null;
     const result = await getAlerts();
-    alerts = result.alerts ?? [];
+    if (version === alertRequest) alerts = result.alerts ?? [];
   } catch (e) {
-    error = e instanceof Error ? e.message : "Failed to load alerts";
+    if (version === alertRequest) error = e instanceof Error ? e.message : "Failed to load alerts";
   } finally {
-    loading = false;
+    if (version === alertRequest) loading = false;
   }
 }
 
 $effect(() => {
+  void currentProject.current;
+  alerts = [];
+  newAlertTarget = "";
+  newAlertChannel = "";
+  newAlertName = "";
+  showDeleteAlert = false;
   loadAlerts();
 });
 
@@ -67,9 +79,11 @@ const METRICS: Record<
   { label: string; unit: string; threshold: number; duration?: number; make?: Partial<Condition> }
 > = {
   error_rate: { label: "Errors per minute", unit: "/min", threshold: 10, duration: 300 },
+  trace_count: { label: "Total spans", unit: "spans", threshold: 1, duration: 86_400 },
   trace_error: { label: "Failed spans", unit: "spans", threshold: 5, duration: 300 },
   ai_cost: { label: "AI cost", unit: "USD", threshold: 5, duration: 86_400 },
   token_usage: { label: "AI tokens", unit: "tokens", threshold: 1_000_000, duration: 86_400 },
+  uptime_missing: { label: "Missed check intervals", unit: "intervals", threshold: 2 },
   agent_health: { label: "New Agent Health errors", unit: "errors", threshold: 1 },
   uptime_down: { label: "Failed uptime checks in a row", unit: "checks", threshold: 3 },
   cpu: {
@@ -97,12 +111,21 @@ const WINDOWS = [
   [86_400, "24 hours"],
   [604_800, "7 days"],
 ] as const;
-const metric = $derived(METRICS[newAlertMetric]!);
+const metric = $derived.by(() => {
+  const selected = METRICS[newAlertMetric];
+  if (!selected) throw new Error("Unknown alert metric");
+  return selected;
+});
 
 function selectMetric() {
   newAlertThreshold = metric.threshold;
   newAlertDuration = metric.duration ?? 300;
-  newAlertOperator = ["uptime_down", "agent_health"].includes(newAlertMetric) ? "gte" : "gt";
+  newAlertOperator =
+    newAlertMetric.startsWith("uptime_") || newAlertMetric === "agent_health"
+      ? "gte"
+      : newAlertMetric === "trace_count"
+        ? "lt"
+        : "gt";
 }
 
 function describeCondition({
@@ -121,14 +144,28 @@ function describeCondition({
   return `${known?.label ?? type.replaceAll("_", " ")} ${sign} ${value}${period}`;
 }
 
+const projectId = $derived(
+  currentProject.current || (projects.length === 1 ? projects[0]?.id : ""),
+);
+const canCreate = $derived(
+  !creating &&
+    !!projectId &&
+    !!newAlertName.trim() &&
+    (!newAlertChannel || !!newAlertTarget.trim()) &&
+    Number.isFinite(newAlertThreshold) &&
+    (newAlertMetric.startsWith("uptime_")
+      ? Number.isInteger(newAlertThreshold) && newAlertThreshold > 0 && newAlertThreshold <= 1000
+      : newAlertThreshold >= 0),
+);
+
 async function handleCreateAlert() {
-  if (!newAlertName || !newAlertTarget) return;
-  const projectId = currentProject.current || projects[0]?.id;
-  if (!projectId) return;
+  if (!canCreate || !projectId) return;
+  const version = alertRequest;
+  creating = true;
   try {
     await createAlert({
       projectId,
-      name: newAlertName,
+      name: newAlertName.trim(),
       condition: {
         type: newAlertMetric as Condition["type"],
         operator: newAlertOperator,
@@ -137,23 +174,44 @@ async function handleCreateAlert() {
         ...(newAlertMetric === "uptime_down" ? { consecutiveFailures: newAlertThreshold } : {}),
         ...metric.make,
       },
-      channels: [{ type: newAlertChannel, target: newAlertTarget }],
+      channels: newAlertChannel ? [{ type: newAlertChannel, target: newAlertTarget.trim() }] : [],
       cooldownSeconds: newAlertDuration >= 86_400 ? 21_600 : 300,
     });
   } catch (e) {
-    error = e instanceof Error ? e.message : "Failed to create alert";
+    if (version === alertRequest) error = e instanceof Error ? e.message : "Failed to create alert";
     return;
+  } finally {
+    creating = false;
   }
+  if (version !== alertRequest) return;
   newAlertName = "";
   newAlertTarget = "";
   await loadAlerts();
   showToast("Alert rule created", "success");
 }
 
+async function handleTestAlert(id: string) {
+  if (sending) return;
+  sending = id;
+  try {
+    const result = await testAlert(id);
+    const summary = testSummary(result.channels, result.delivery === "failed");
+    showToast(summary.message, summary.success ? "success" : "error");
+  } catch {
+    showToast("Could not run the test", "error");
+  } finally {
+    sending = "";
+  }
+}
+
 async function handleDeleteAlert(id: string) {
-  await deleteAlert(id);
-  await loadAlerts();
-  showToast("Alert rule deleted", "success");
+  try {
+    await deleteAlert(id);
+    await loadAlerts();
+    showToast("Alert rule deleted", "success");
+  } catch {
+    showToast("Could not delete the rule", "error");
+  }
 }
 
 async function loadProjects() {
@@ -349,24 +407,40 @@ $effect(() => {
   </section>
 
   <!-- Alert Rules -->
-  <section class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4">
-    <h2 class="mb-3 text-lg font-semibold">Alert Rules</h2>
+  <section id="alert-rules" class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h2 class="text-lg font-semibold">Alert Rules</h2>
+      <a href="/settings/alert-history" class="text-sm text-[var(--primary)] hover:underline">View alert history →</a>
+    </div>
+    <p class="mb-3 mt-1 text-sm text-[var(--muted-foreground)]">
+      All alerts are recorded internally. By default, enabled project channels also receive them.
+    </p>
+    {#if projects.length > 1}
+      <label class="mb-3 block text-sm">Project
+        <select class="ml-1 max-w-full rounded border border-[var(--border)] bg-[var(--card)] p-2" bind:value={currentProject.current}>
+          <option value="">All projects (select one to create a rule)</option>
+          {#each projects as project (project.id)}
+            <option value={project.id}>{project.name}</option>
+          {/each}
+        </select>
+      </label>
+    {/if}
 
     <!-- Create form -->
     <div class="mb-4 grid grid-cols-1 gap-3 rounded-md border border-[var(--border)] bg-[var(--background)] p-4 sm:grid-cols-2 lg:grid-cols-4">
       <input
         type="text"
         bind:value={newAlertName}
-        placeholder="Alert name..."
+        aria-label="Alert name" placeholder="Alert name..."
         class="rounded border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-sm focus:border-[var(--primary)] focus:outline-none"
       />
-      <select bind:value={newAlertMetric} onchange={selectMetric} aria-label="Metric" class="rounded border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-sm">
+      <select bind:value={newAlertMetric} onchange={(event) => { newAlertMetric = event.currentTarget.value; selectMetric(); }} aria-label="Metric" class="rounded border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-sm">
         {#each Object.entries(METRICS) as [value, { label }] (value)}
           <option {value}>{label}</option>
         {/each}
       </select>
       <div class="flex items-center gap-2">
-        <select bind:value={newAlertOperator} aria-label="Comparison" class="rounded border border-[var(--border)] bg-[var(--card)] px-2 py-1.5 text-sm">
+        <select disabled={newAlertMetric === "uptime_missing"} bind:value={newAlertOperator} aria-label="Comparison" class="rounded border border-[var(--border)] bg-[var(--card)] px-2 py-1.5 text-sm">
           <option value="gt">&gt;</option>
           <option value="lt">&lt;</option>
           <option value="gte">&ge;</option>
@@ -375,8 +449,8 @@ $effect(() => {
         <input
           type="number"
           bind:value={newAlertThreshold}
-          min="0"
-          step="any"
+          min={newAlertMetric.startsWith("uptime_") ? 1 : 0}
+          step={newAlertMetric.startsWith("uptime_") ? 1 : "any"}
           aria-label="Threshold"
           class="w-24 min-w-0 rounded border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-sm focus:border-[var(--primary)] focus:outline-none"
         />
@@ -389,24 +463,28 @@ $effect(() => {
           {/each}
         </select>
       {/if}
-      <select aria-label="Notification channel" bind:value={newAlertChannel} onchange={() => { newAlertTarget = ""; }} class="rounded border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-sm">
+      <select aria-label="Notification channel" bind:value={newAlertChannel} onchange={() => { newAlertTarget = ""; }} class="min-w-0 max-w-full rounded border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-sm sm:col-span-2">
+        <option value="">Internal history + enabled project channels</option>
         {#each alertChannels as [id, label] (id)}
           <option value={id}>{label}</option>
         {/each}
       </select>
+      {#if newAlertChannel}
       <input
-        type="text"
+        type={newAlertChannel === "email" ? "email" : ["telegram", "ntfy", "gotify"].includes(newAlertChannel) ? "text" : "password"}
+        autocomplete="off"
         bind:value={newAlertTarget}
         aria-label={targetHint(newAlertChannel)}
         placeholder={targetHint(newAlertChannel)}
         class="rounded border border-[var(--border)] bg-[var(--card)] px-3 py-1.5 text-sm focus:border-[var(--primary)] focus:outline-none sm:col-span-2 lg:col-span-3"
       />
+      {/if}
       <button type="button"
         onclick={handleCreateAlert}
-        disabled={!newAlertName || !newAlertTarget}
+        disabled={!canCreate}
         class="rounded-md bg-[var(--primary)] px-4 py-1.5 text-sm font-medium text-[var(--primary-foreground)] hover:bg-[var(--primary-hover)] disabled:opacity-40"
       >
-        Add Alert
+        {creating ? "Saving…" : "Add Alert"}
       </button>
     </div>
 
@@ -419,15 +497,22 @@ $effect(() => {
       <div class="space-y-2">
         {#each alerts as alert (alert.id)}
           <div class="flex items-center justify-between rounded-md border border-[var(--border)] p-3">
-            <div>
+            <div class="min-w-0 break-words">
               <p class="text-sm font-medium">{alert.name}</p>
+              {#if !projectId}<p class="text-xs">{projects.find((project) => project.id === alert.projectId)?.name}</p>{/if}
               <p class="text-xs text-[var(--muted-foreground)]">
                 {describeCondition(alert.condition)}
-                &middot; {alert.channels.map((c) => c.type).join(", ") || "project channels"}{alert.isActive ? "" : " · off"}
+                &middot; {alert.channels?.length ? "History + " + alert.channels.map((c) => c.type).join(", ") : "History + enabled project channels"}{alert.isActive ? "" : " · off"}
               </p>
             </div>
             <div class="flex items-center gap-2">
               <span class="h-2 w-2 rounded-full {alert.isActive ? 'bg-[var(--success)]' : 'bg-[var(--muted-foreground)]'}"></span>
+              <button type="button" disabled={!!sending}
+                onclick={() => handleTestAlert(alert.id)}
+                title="Record a test and send it to the rule’s selected channels"
+                class="text-xs text-[var(--primary)] hover:underline disabled:opacity-50">
+                {sending === alert.id ? "Testing…" : "Run test"}
+              </button>
               <button type="button"
                 onclick={() => { confirmDeleteAlert = alert.id; showDeleteAlert = true; }}
                 class="text-xs text-[var(--destructive)] hover:underline"
@@ -452,29 +537,9 @@ $effect(() => {
         Configure
       </a>
     </div>
-    <div class="space-y-3">
-      <div class="flex items-center justify-between rounded-md border border-[var(--border)] p-3">
-        <div>
-          <p class="text-sm font-medium">Telegram</p>
-          <p class="text-xs text-[var(--muted-foreground)]">Bot API alerts with MarkdownV2 formatting</p>
-        </div>
-        <span class="rounded-full px-2 py-0.5 text-xs bg-[var(--accent)] text-[var(--muted-foreground)]">Configure in .env</span>
-      </div>
-      <div class="flex items-center justify-between rounded-md border border-[var(--border)] p-3">
-        <div>
-          <p class="text-sm font-medium">Discord</p>
-          <p class="text-xs text-[var(--muted-foreground)]">Webhook alerts with rich embeds</p>
-        </div>
-        <span class="rounded-full px-2 py-0.5 text-xs bg-[var(--accent)] text-[var(--muted-foreground)]">Configure in .env</span>
-      </div>
-      <div class="flex items-center justify-between rounded-md border border-[var(--border)] p-3">
-        <div>
-          <p class="text-sm font-medium">Email (SMTP)</p>
-          <p class="text-xs text-[var(--muted-foreground)]">HTML email alerts via SMTP</p>
-        </div>
-        <span class="rounded-full px-2 py-0.5 text-xs bg-[var(--accent)] text-[var(--muted-foreground)]">Configure in .env</span>
-      </div>
-    </div>
+    <p class="text-sm text-[var(--muted-foreground)]">
+      Add channels for this project or use the internal history alone. A rule test uses its configured destinations.
+    </p>
   </section>
 
   <!-- Data Retention -->

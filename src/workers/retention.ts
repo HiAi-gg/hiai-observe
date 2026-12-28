@@ -1,16 +1,19 @@
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 import { requireAdminKey } from "../lib/admin-auth.js";
 import { config } from "../lib/config.js";
 import { logger } from "../lib/logger.js";
 import { client, db } from "../store/db.js";
 import { retentionConfig } from "../store/schema.js";
-import { recordWorkerRun } from "./health.js";
+import { recordWorkerFailure, recordWorkerRun } from "./health.js";
 
 const DEFAULT_RETENTION_DAYS = config.RETENTION_DAYS;
 const BATCH_SIZE = 5000;
 
-let intervalId: ReturnType<typeof setInterval> | null = null;
+const DAY_MS = 86_400_000;
+const RETRY_MS = 15 * 60_000;
+let timer: ReturnType<typeof setTimeout> | null = null;
+let running = false;
 
 const TABLE_DEFS: Array<{ tableName: string; timeColumn: string }> = [
   { tableName: "events", timeColumn: "created_at" },
@@ -25,74 +28,115 @@ const TABLE_DEFS: Array<{ tableName: string; timeColumn: string }> = [
   { tableName: "agent_health_findings", timeColumn: "resolved_at" },
 ];
 
-async function getRetentionDays(tableName: string): Promise<number> {
-  const [config] = await db
-    .select()
-    .from(retentionConfig)
-    .where(eq(retentionConfig.tableName, tableName))
-    .limit(1);
-  return config?.retentionDays ?? DEFAULT_RETENTION_DAYS;
+export interface CleanupResult {
+  ok: boolean;
+  message: string;
+  totalDeleted: number;
+  failedTables: string[];
+  busy?: boolean;
 }
 
-async function batchDelete(tableName: string, timeColumn: string, cutoff: Date): Promise<number> {
-  let totalDeleted = 0;
-  while (true) {
-    const result = await db.execute(
-      sql`DELETE FROM ${sql.identifier(tableName)} WHERE id IN (SELECT id FROM ${sql.identifier(tableName)} WHERE ${sql.identifier(timeColumn)} < ${cutoff.toISOString()} LIMIT ${BATCH_SIZE})`,
-    );
-    const deleted = result.length;
-    totalDeleted += deleted;
-    if (deleted < BATCH_SIZE) break;
-  }
-  return totalDeleted;
-}
-
-async function cleanupOldData() {
-  let totalCleaned = 0;
-  for (const { tableName, timeColumn } of TABLE_DEFS) {
+// Hold a session lock across separately committed, paced batches. Keep the
+// checkpoint dirty until every table succeeds, including after a crash.
+async function cleanupOldData(manual: boolean): Promise<CleanupResult> {
+  const result: CleanupResult = {
+    ok: true,
+    message: "Cleanup complete",
+    totalDeleted: 0,
+    failedTables: [],
+  };
+  const busy = { ...result, ok: false, message: "Cleanup already running", busy: true };
+  if (running) return busy;
+  running = true;
+  try {
+    const floor =
+      config.RETENTION_PRESERVE_BEFORE === undefined
+        ? "-infinity"
+        : new Date(config.RETENTION_PRESERVE_BEFORE).toISOString();
+    const sql = await client.reserve();
+    let locked = false;
     try {
-      const days = await getRetentionDays(tableName);
-      const cutoff = new Date(Date.now() - days * 86400000);
-      const deleted = await batchDelete(tableName, timeColumn, cutoff);
-      if (deleted > 0) {
-        logger.info(`Retention cleanup: ${tableName}`, {
-          deleted,
-          retentionDays: days,
-        });
+      const [lock] = await sql<{ acquired: boolean }[]>`
+        SELECT pg_try_advisory_lock(hashtextextended(current_schema() || ':observe-retention', 0)) AS acquired`;
+      if (!lock?.acquired) return busy;
+      locked = true;
+      if (!manual) {
+        const [recent] = await sql<{ last_success_at: Date | string }[]>`
+          SELECT last_success_at FROM retention_worker
+          WHERE NOT needs_retry AND last_success_at > now() - interval '24 hours'`;
+        if (recent) {
+          recordWorkerRun("retention", new Date(recent.last_success_at).getTime());
+          return { ...result, message: "Cleanup not due" };
+        }
       }
-      totalCleaned += deleted;
-    } catch (err) {
-      logger.error(`Retention cleanup failed: ${tableName}`, {
-        error: err instanceof Error ? err.message : String(err),
-      });
+      await sql`INSERT INTO retention_worker (needs_retry) VALUES (true)
+        ON CONFLICT (singleton) DO UPDATE SET needs_retry = true`;
+      const policies = await sql<{ table_name: string; retention_days: number }[]>`
+        SELECT table_name, retention_days FROM retention_config`;
+      const daysByTable = new Map(policies.map((p) => [p.table_name, p.retention_days]));
+      const now = Date.now();
+      for (const { tableName, timeColumn } of TABLE_DEFS) {
+        try {
+          const days = daysByTable.get(tableName) ?? DEFAULT_RETENTION_DAYS;
+          if (!Number.isSafeInteger(days) || days < 1) throw new Error("Invalid retention period");
+          const cutoff = new Date(now - days * DAY_MS).toISOString();
+          if (floor !== "-infinity" && floor >= cutoff) continue;
+          for (;;) {
+            const batch = await sql`
+              DELETE FROM ${sql(tableName)} WHERE id IN (
+                SELECT id FROM ${sql(tableName)}
+                WHERE ${sql(timeColumn)} >= ${floor} AND ${sql(timeColumn)} < ${cutoff}
+                ORDER BY ${sql(timeColumn)} LIMIT ${BATCH_SIZE} FOR UPDATE
+              )`;
+            // DELETE without RETURNING has no result rows, even for a full batch.
+            if (batch.count === null) throw new Error("Missing affected row count");
+            result.totalDeleted += batch.count;
+            if (batch.count < BATCH_SIZE) break;
+            await new Promise((resolve) => setTimeout(resolve, 100));
+          }
+        } catch (error) {
+          result.failedTables.push(tableName);
+          logger.error(`Retention cleanup failed: ${tableName}`, { error: String(error) });
+        }
+      }
+      if (result.failedTables.length > 0) {
+        recordWorkerFailure("retention");
+        return { ...result, ok: false, message: "Cleanup incomplete" };
+      }
+      await sql`UPDATE retention_worker SET last_success_at = now(), needs_retry = false`;
+      recordWorkerRun("retention");
+      logger.info("Retention cleanup complete", { totalDeleted: result.totalDeleted });
+      return result;
+    } finally {
+      try {
+        if (locked)
+          await sql`SELECT pg_advisory_unlock(hashtextextended(current_schema() || ':observe-retention', 0))`;
+      } finally {
+        sql.release();
+      }
     }
+  } catch (error) {
+    recordWorkerFailure("retention");
+    logger.error("Retention cycle failed", { error: String(error) });
+    return { ...result, ok: false, message: "Cleanup failed" };
+  } finally {
+    running = false;
   }
-
-  if (totalCleaned > 0) {
-    logger.info("Retention cleanup complete", { totalDeleted: totalCleaned });
-  } else {
-    logger.debug("Retention cleanup: no old data to clean");
-  }
-
-  recordWorkerRun("retention");
 }
 
 export function startRetentionWorker(): void {
-  if (intervalId) return;
-  const intervalMs = 24 * 60 * 60 * 1000;
-  logger.info("Retention worker starting", {
-    intervalHours: 24,
-    defaultRetentionDays: DEFAULT_RETENTION_DAYS,
-  });
-  intervalId = setInterval(cleanupOldData, intervalMs);
+  if (timer) return;
+  const check = async () => {
+    const current = timer;
+    await cleanupOldData(false);
+    if (current === timer) timer = setTimeout(check, RETRY_MS);
+  };
+  timer = setTimeout(check, 10_000);
 }
 
 export function stopRetentionWorker(): void {
-  if (intervalId) {
-    clearInterval(intervalId);
-    intervalId = null;
-    logger.info("Retention worker stopped");
-  }
+  if (timer) clearTimeout(timer);
+  timer = null;
 }
 
 export const adminRoutes = new Elysia({ prefix: "/api/admin" })
@@ -102,8 +146,10 @@ export const adminRoutes = new Elysia({ prefix: "/api/admin" })
       set.status = check.status;
       return { error: check.error };
     }
-    await cleanupOldData();
-    return { message: "Cleanup complete" };
+    const result = await cleanupOldData(true);
+    if (result.busy) set.status = 409;
+    else if (!result.ok) set.status = 500;
+    return result;
   })
   .get("/retention", async ({ headers, set }) => {
     const check = requireAdminKey(headers as Record<string, string | undefined>);
@@ -115,6 +161,7 @@ export const adminRoutes = new Elysia({ prefix: "/api/admin" })
     const configMap = new Map(configs.map((c) => [c.tableName, c.retentionDays]));
     return {
       defaultDays: DEFAULT_RETENTION_DAYS,
+      preserveBefore: config.RETENTION_PRESERVE_BEFORE ?? null,
       tables: TABLE_DEFS.map((t) => ({
         tableName: t.tableName,
         retentionDays: configMap.get(t.tableName) ?? DEFAULT_RETENTION_DAYS,
@@ -156,7 +203,7 @@ export const adminRoutes = new Elysia({ prefix: "/api/admin" })
     },
     {
       params: t.Object({ table: t.String() }),
-      body: t.Object({ retentionDays: t.Number({ minimum: 1 }) }),
+      body: t.Object({ retentionDays: t.Integer({ minimum: 1 }) }),
     },
   )
   .get("/storage", async ({ headers, set }) => {

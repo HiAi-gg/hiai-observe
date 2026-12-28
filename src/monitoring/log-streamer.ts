@@ -3,6 +3,7 @@ import { config, getMonitoringConfig } from "../lib/config.js";
 import { createLogMessageRedactor } from "../lib/log-redaction.js";
 import { logger } from "../lib/logger.js";
 import { recordHiAiDockerLog } from "./dependency-signals.js";
+import { logMetrics, logStreams, recordDropped, type StreamState } from "./log-health.js";
 
 export interface LogEntry {
   id: string;
@@ -113,9 +114,14 @@ export function parseRawLogLine(line: string): {
   timestamp: string;
   message: string;
 } {
-  const timestampMatch = line.match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?)\s+(.*)$/);
+  const timestampMatch = line.match(
+    /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?)[ \t](.*)$/s,
+  );
   if (timestampMatch) {
-    return { timestamp: timestampMatch[1]!, message: timestampMatch[2]! };
+    return {
+      timestamp: timestampMatch[1] ?? new Date().toISOString(),
+      message: timestampMatch[2] ?? "",
+    };
   }
   return { timestamp: new Date().toISOString(), message: line };
 }
@@ -136,8 +142,7 @@ function dockerFetchOpts(
       opts: signal ? { signal } : {},
     };
   }
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const unixOpts: any = { unix: dockerSocket };
+  const unixOpts: RequestInit & { unix: string } = { unix: dockerSocket };
   if (signal) unixOpts.signal = signal;
   return { url: "http://localhost", opts: unixOpts };
 }
@@ -151,161 +156,266 @@ async function attachToContainerLogs(
   controller: AbortController,
   onFrame: (entry: LogEntry) => void,
   canAccept: () => boolean,
-  since?: number,
+  since: number,
+  onConnect: () => void,
 ): Promise<void> {
   const { id: containerId, name: containerName } = container;
   const { url: baseUrl, opts } = dockerFetchOpts(dockerSocket, controller.signal);
-  const query = new URLSearchParams({ follow: "1", stdout: "1", stderr: "1", timestamps: "1" });
-  if (since !== undefined) query.set("since", String(Math.floor(since / 1000)));
+  const query = new URLSearchParams({
+    follow: "1",
+    stdout: "1",
+    stderr: "1",
+    timestamps: "1",
+    since: String(Math.floor(since / 1000)),
+  });
   const url = `${baseUrl}${getMonitoringConfig().dockerApiPrefix}/containers/${containerId}/logs?${query}`;
-
+  const response = await fetch(url, opts);
+  if (!response.ok || !response.body) {
+    await response.body?.cancel();
+    throw new Error(`Docker logs HTTP ${response.status}`);
+  }
+  if (controller.signal.aborted) {
+    await response.body.cancel();
+    return;
+  }
+  onConnect();
+  const reader = response.body.getReader();
+  const cancel = () => void reader.cancel().catch(() => {});
+  controller.signal.addEventListener("abort", cancel, { once: true });
+  let buffer = Buffer.alloc(0);
   try {
-    const response = await fetch(url, opts);
-
-    if (!response.ok || !response.body) {
-      logger.error(`[log-streamer] Failed to attach to ${containerId}: ${response.status}`);
-      return;
-    }
-
-    const reader = response.body.getReader();
-    let buffer = Buffer.alloc(0);
-
-    const processBuffer = () => {
+    while (!controller.signal.aborted) {
+      const { done, value } = await reader.read();
+      if (done || controller.signal.aborted) break;
+      buffer = Buffer.concat([buffer, value]);
       while (buffer.length >= 8) {
-        const frameSize = buffer.readUInt32BE(4);
-        const totalSize = 8 + frameSize;
+        const totalSize = 8 + buffer.readUInt32BE(4);
+        if (totalSize > 16 * 1024 * 1024) throw new Error("Invalid Docker log frame");
         if (buffer.length < totalSize) break;
-
-        const frame = buffer.subarray(0, totalSize);
+        // A single chunk can contain many batches. Bound writes waiting on
+        // the database too, not only the current partial batch.
+        while (!controller.signal.aborted && !canAccept()) {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        if (controller.signal.aborted) return;
+        const parsed = parseDockerLogFrame(buffer);
         buffer = buffer.subarray(totalSize);
-
-        const parsed = parseDockerLogFrame(frame);
-        if (parsed) {
-          const { timestamp, message } = parseRawLogLine(parsed.payload);
-          onFrame({
-            id: randomUUID(),
-            container_id: containerId,
-            container_name: containerName,
-            stream: parsed.stream,
-            message,
-            timestamp,
-          });
-        }
+        if (!parsed) continue;
+        const { timestamp, message } = parseRawLogLine(parsed.payload);
+        onFrame({
+          id: randomUUID(),
+          container_id: containerId,
+          container_name: containerName,
+          stream: parsed.stream,
+          message,
+          timestamp,
+        });
       }
-    };
-
-    const pump = async () => {
-      try {
-        while (!controller.signal.aborted) {
-          if (!canAccept()) {
-            await new Promise((r) => setTimeout(r, 50));
-            continue;
-          }
-          const { done, value } = await reader.read();
-          if (done || controller.signal.aborted) break;
-          buffer = Buffer.concat([buffer, value]);
-          processBuffer();
-        }
-      } catch (err: unknown) {
-        if (err instanceof Error && err.name !== "AbortError") {
-          logger.error(`[log-streamer] Stream error for ${containerId}: ${err.message}`);
-        }
-      }
-    };
-
-    await pump();
-  } catch (err: unknown) {
-    if (err instanceof Error && err.name !== "AbortError") {
-      logger.error(`[log-streamer] Connection error for ${containerId}: ${err.message}`);
     }
+  } finally {
+    controller.signal.removeEventListener("abort", cancel);
+    await reader.cancel().catch(() => {});
   }
 }
 
-/**
- * Reconcile Docker log streams with the latest successful container listing.
- * A shared bounded queue preserves the existing batch and rate controls.
- */
+interface Source extends StreamState {
+  controller?: AbortController;
+  retry?: ReturnType<typeof setTimeout>;
+  since: number;
+  lastPosition?: string;
+  atPosition: number;
+  failures: number;
+  redact: (message: string) => string;
+  bucket: TokenBucket | null;
+}
+
+/** One subscription and replay cursor per container, across Docker reconnects. */
 export function startLogStreamer(onBatch: LogBatchCallback, dockerSocket = config.DOCKER_SOCKET) {
   const monitoringCfg = getMonitoringConfig();
-  const sources = new Map<
-    string,
-    {
-      controller?: AbortController;
-      since?: number;
-      lastPosition?: string;
-      redact: (message: string) => string;
-    }
-  >();
+  const sources = new Map<string, Source>();
   const batch: LogEntry[] = [];
   let stopped = false;
-
   const flush = () => {
     if (batch.length > 0) onBatch(batch.splice(0, batch.length));
   };
   const interval = setInterval(flush, monitoringCfg.logBatchIntervalMs || BATCH_INTERVAL_MS);
 
-  function syncContainers(containers: LogContainer[], since?: number) {
-    if (stopped) return;
-    const running = new Set(containers.map(({ id }) => id));
-    for (const [id, source] of sources) {
-      if (running.has(id)) continue;
-      source.controller?.abort();
-      sources.delete(id);
-    }
+  const canAccept = () =>
+    monitoringCfg.logMaxBufferSize <= 0 ||
+    batch.length + logMetrics.pendingWrites < monitoringCfg.logMaxBufferSize;
 
-    for (const container of containers) {
-      const current = sources.get(container.id) ?? { since, redact: createLogMessageRedactor() };
-      if (current.controller) continue;
-      const controller = new AbortController();
-      current.controller = controller;
-      sources.set(container.id, current);
-      const isHiAi = isHiAiContainer(container);
-      const max = monitoringCfg.logMaxLinesPerSec;
-      const bucket = max > 0 ? new TokenBucket(max, max) : null;
-      const canAccept = () =>
-        monitoringCfg.logMaxBufferSize <= 0 || batch.length < monitoringCfg.logMaxBufferSize;
-      const resumeAfter = current.lastPosition;
-      void attachToContainerLogs(
+  // Some proxies hold response headers until the first log arrives. When
+  // follow is silent, check the restricted reader's non-follow endpoint.
+  // Never publish the probe response or advance the replay cursor with it.
+  async function probeQuietSource(id: string, source: Source, signal: AbortSignal) {
+    if (source.connected || signal.aborted) return;
+    const { url, opts } = dockerFetchOpts(
+      dockerSocket,
+      AbortSignal.any([signal, AbortSignal.timeout(5_000)]),
+    );
+    try {
+      const probe = await fetch(
+        `${url}${monitoringCfg.dockerApiPrefix}/containers/${id}/logs?stdout=1&stderr=1&tail=1`,
+        opts,
+      );
+      await probe.body?.cancel();
+      if (!probe.ok) throw new Error(`Docker logs probe HTTP ${probe.status}`);
+      if (!signal.aborted) source.failedAt = 0;
+    } catch (error) {
+      if (signal.aborted || source.connected) return;
+      source.failedAt ||= Date.now();
+      logMetrics.lastFailureAt = Date.now();
+      logger.warn("[log-streamer] Quiet stream probe failed", {
+        containerId: id,
+        error: String(error),
+      });
+    }
+  }
+
+  async function connect(container: LogContainer, current: Source) {
+    if (stopped || sources.get(container.id) !== current) return;
+    const controller = new AbortController();
+    current.controller = controller;
+    const started = Date.now();
+    const isHiAi = isHiAiContainer(container);
+    const resumeAfter = current.lastPosition;
+    let remaining = current.atPosition;
+    // Renew an idle subscription within the restricted reader's 300s replay
+    // window. Stagger renewals so quiet containers don't reconnect together.
+    let lastDataAt = started;
+    const idleMs = 210_000 + Math.floor(Math.random() * 30_000);
+    const renew = () => {
+      const wait = idleMs - (Date.now() - lastDataAt);
+      if (wait > 0) timer = setTimeout(renew, wait);
+      else controller.abort();
+    };
+    let timer = setTimeout(renew, idleMs);
+    const probe = setTimeout(
+      () => void probeQuietSource(container.id, current, controller.signal),
+      30_000,
+    );
+    let stable: ReturnType<typeof setTimeout> | undefined;
+    let error = "Unexpected end of stream";
+    try {
+      await attachToContainerLogs(
         container,
         dockerSocket,
         controller,
         (entry) => {
-          if (controller.signal.aborted) return;
+          lastDataAt = Date.now();
           const timestamp = Date.parse(entry.timestamp);
-          // Docker's "since" cursor has second granularity. Compare the full
-          // UTC timestamp to drop replayed frames when the same stream resumes.
+          // The API resumes at whole seconds. A reconnect may split multiple
+          // frames sharing a timestamp, so skip only the already seen prefix.
           const position = /^([\d-]+T[\d:]+)(?:\.(\d{1,9}))?Z$/.exec(entry.timestamp);
           if (position) {
             const value = position[1] + (position[2] ?? "").padEnd(9, "0");
-            if (resumeAfter && value <= resumeAfter) return;
-            if (!current.lastPosition || value > current.lastPosition) current.lastPosition = value;
+            if (resumeAfter && (value < resumeAfter || (value === resumeAfter && remaining > 0))) {
+              if (value === resumeAfter) remaining--;
+              logMetrics.duplicates++;
+              return;
+            }
+            if (!current.lastPosition || value > current.lastPosition) {
+              current.lastPosition = value;
+              current.atPosition = 1;
+            } else if (value === current.lastPosition) current.atPosition++;
           }
-          if (Number.isFinite(timestamp))
-            current.since = Math.max(current.since ?? timestamp, timestamp);
+          if (Number.isFinite(timestamp)) current.since = Math.max(current.since, timestamp);
+          current.failures = 0;
+          current.failedAt = 0;
           const message = current.redact(entry.message);
           if (isHiAi) recordHiAiDockerLog(message);
-          if (monitoringCfg.logSampleRate < 1 && Math.random() >= monitoringCfg.logSampleRate)
+          if (monitoringCfg.logSampleRate < 1 && Math.random() >= monitoringCfg.logSampleRate) {
+            logMetrics.sampledOut++;
             return;
-          if (bucket && !bucket.consume()) return;
+          }
+          if (current.bucket && !current.bucket.consume()) {
+            recordDropped(1);
+            return;
+          }
           batch.push({ ...entry, message });
           if (batch.length >= BATCH_MAX_SIZE) flush();
         },
         canAccept,
         current.since,
-      ).finally(() => {
-        if (current.controller === controller) current.controller = undefined;
-      });
+        () => {
+          current.connected = true;
+          // A stable reconnect is sufficient for a quiet service. A server
+          // repeatedly returning empty bodies must still become degraded.
+          stable = setTimeout(() => {
+            current.failedAt = 0;
+            current.failures = 0;
+          }, 15_000);
+        },
+      );
+    } catch (err) {
+      error = err instanceof Error ? err.message : "Docker connection failed";
+    } finally {
+      clearTimeout(timer);
+      clearTimeout(probe);
+      if (stable) clearTimeout(stable);
+    }
+    current.connected = false;
+    if (stopped || sources.get(container.id) !== current) return;
+    let delay = 0;
+    if (!controller.signal.aborted) {
+      controller.abort();
+      if (Date.now() - started > 60_000) current.failures = 0;
+      current.failedAt ||= Date.now();
+      current.failures++;
+      logMetrics.lastFailureAt = Date.now();
+      logMetrics.reconnects++;
+      delay =
+        Math.min(30_000, 1_000 * 2 ** Math.min(current.failures - 1, 5)) +
+        Math.floor(Math.random() * 500);
+      if (current.failures === 1 || current.failures % 5 === 0) {
+        logger.warn("[log-streamer] Docker stream interrupted", {
+          containerId: container.id,
+          error,
+          attempts: current.failures,
+          retryMs: delay,
+        });
+      }
+    }
+    current.retry = setTimeout(() => void connect(container, current), delay);
+  }
+
+  function remove(id: string, source: Source) {
+    sources.delete(id);
+    logStreams.delete(id);
+    if (source.retry) clearTimeout(source.retry);
+    source.controller?.abort();
+  }
+
+  function syncContainers(containers: LogContainer[], since?: number) {
+    if (stopped) return;
+    const running = new Set(containers.map(({ id }) => id));
+    for (const [id, source] of sources) {
+      if (!running.has(id)) remove(id, source);
+    }
+    for (const container of containers) {
+      if (sources.has(container.id)) continue;
+      const max = monitoringCfg.logMaxLinesPerSec;
+      const current: Source = {
+        since: since ?? Date.now(),
+        atPosition: 0,
+        failedAt: 0,
+        connected: false,
+        failures: 0,
+        redact: createLogMessageRedactor(),
+        bucket: max > 0 ? new TokenBucket(max, max) : null,
+      };
+      sources.set(container.id, current);
+      logStreams.set(container.id, current);
+      void connect(container, current);
     }
   }
 
   function stop() {
     stopped = true;
     clearInterval(interval);
-    for (const source of sources.values()) source.controller?.abort();
-    sources.clear();
+    for (const [id, source] of sources) remove(id, source);
     flush();
   }
-
   return { syncContainers, stop };
 }
 

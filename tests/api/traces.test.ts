@@ -102,9 +102,9 @@ const getWorkflowRunsMock = vi.fn();
 
 vi.mock("../../src/store/traces.js", () => ({
   countTraceSpans: (...args: unknown[]) => countTraceSpansMock(...args),
-  getTraces: (...args: any[]) => getTracesMock(...args),
-  getTraceDetail: (...args: any[]) => getTraceDetailMock(...args),
-  getWorkflowRuns: (...args: any[]) => getWorkflowRunsMock(...args),
+  getTraces: (...args: unknown[]) => getTracesMock(...args),
+  getTraceDetail: (...args: unknown[]) => getTraceDetailMock(...args),
+  getWorkflowRuns: (...args: unknown[]) => getWorkflowRunsMock(...args),
 }));
 
 // ── Mastra module mocks ──────────────────────────────────────────────
@@ -112,11 +112,11 @@ const getTokenUsageMock = vi.fn();
 const getLatencyStatsMock = vi.fn();
 
 vi.mock("../../src/mastra/token-aggregator.js", () => ({
-  getTokenUsage: (...args: any[]) => getTokenUsageMock(...args),
+  getTokenUsage: (...args: unknown[]) => getTokenUsageMock(...args),
 }));
 
 vi.mock("../../src/mastra/latency-analyzer.js", () => ({
-  getLatencyStats: (...args: any[]) => getLatencyStatsMock(...args),
+  getLatencyStats: (...args: unknown[]) => getLatencyStatsMock(...args),
 }));
 
 // ── Lib mocks ────────────────────────────────────────────────────────
@@ -138,7 +138,9 @@ vi.mock("../../src/lib/rbac.js", () => ({
 // Pass-through middleware so the real guard runs against the mocked
 // resolveApiKey/lookupProject above.
 vi.mock("../../src/middleware/auth.js", async () => {
-  const actual = await vi.importActual<any>("../../src/middleware/auth.js");
+  const actual = await vi.importActual<typeof import("../../src/middleware/auth.js")>(
+    "../../src/middleware/auth.js",
+  );
   return actual;
 });
 

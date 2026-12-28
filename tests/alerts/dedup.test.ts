@@ -17,7 +17,7 @@ vi.mock("../../src/store/redis.js", () => ({
     set: vi.fn(async (key: string, _value: string, ex?: string, ttl?: number, nx?: string) => {
       if (ex === "EX" && nx === "NX") {
         if (cooldownKeys.has(key)) return null; // key exists -> NX fails
-        cooldownKeys.set(key, ttl!);
+        cooldownKeys.set(key, ttl ?? 0);
         return "OK";
       }
       return null;
@@ -29,7 +29,7 @@ vi.mock("../../src/store/redis.js", () => ({
     }),
     ttl: vi.fn(async (key: string) => {
       if (!cooldownKeys.has(key)) return -2; // key doesn't exist
-      return cooldownKeys.get(key)!;
+      return cooldownKeys.get(key) ?? -2;
     }),
   },
 }));

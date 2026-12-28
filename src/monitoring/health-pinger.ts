@@ -10,7 +10,8 @@
 
 import { config } from "../lib/config.js";
 import { logger } from "../lib/logger.js";
-import { getWorkerHealth } from "../workers/health.js";
+import { getWorkerHealth, workersReady } from "../workers/health.js";
+import { getLogHealth } from "./log-health.js";
 
 const PING_INTERVAL_MS = 60_000; // 60 seconds
 
@@ -30,7 +31,9 @@ async function sendPing(): Promise<void> {
   if (!url) return;
 
   const workers = getWorkerHealth();
-  const allOk = Object.values(workers).every((w) => w.status === "ok" || w.status === "unknown");
+  const disabled = config.HIAI_DISABLE_LOG_WORKER === "1";
+  const allOk =
+    workersReady(workers, disabled) && (disabled || getLogHealth().status !== "degraded");
   const memory = getMemoryStats();
 
   const payload = {

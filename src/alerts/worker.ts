@@ -5,14 +5,14 @@
  * and dispatches notifications for triggered alerts.
  */
 
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { logger } from "../lib/logger.js";
 import { db } from "../store/db.js";
 import { getLatestHostStats } from "../store/infra.js";
 import { alertHistory } from "../store/schema.js";
-import { recordWorkerRun } from "../workers/health.js";
+import { recordWorkerFailure, recordWorkerRun } from "../workers/health.js";
 import { closeFixedEvents, markReported } from "./agent-health.js";
-import { shouldFireAlert } from "./dedup.js";
+import { clearCooldown, shouldFireAlert } from "./dedup.js";
 import { dispatchAlert } from "./dispatcher.js";
 import { type AlertRule, evaluateRules } from "./rules-engine.js";
 
@@ -25,13 +25,18 @@ const EVALUATION_INTERVAL_MS = 60_000; // 60 seconds
  * If escalationMinutes is set and the last trigger was > escalationMinutes ago,
  * re-notify even if cooldown hasn't expired.
  */
-async function checkEscalation(rule: AlertRule): Promise<boolean> {
+async function checkEscalation(rule: AlertRule, monitorId?: string): Promise<boolean> {
   if (!rule.escalationMinutes) return false;
 
   const [lastHistory] = await db
     .select({ triggeredAt: alertHistory.triggeredAt })
     .from(alertHistory)
-    .where(eq(alertHistory.alertId, rule.id))
+    .where(
+      and(
+        eq(alertHistory.alertId, rule.id),
+        monitorId ? sql`${alertHistory.context}->>'monitorId' = ${monitorId}` : undefined,
+      ),
+    )
     .orderBy(desc(alertHistory.triggeredAt))
     .limit(1);
 
@@ -89,8 +94,14 @@ export async function runEvaluationCycle(): Promise<void> {
 
       for (const { rule, result } of triggered) {
         // Check cooldown before dispatching
-        const canFire = await shouldFireAlert(rule.id, rule.cooldownSeconds);
-        const isEscalation = !canFire && (await checkEscalation(rule));
+        const key = result.monitorId ? `${rule.id}:${result.monitorId}` : rule.id;
+        if (result.recovered) {
+          await dispatchAlert(rule, result, "recovered");
+          await clearCooldown(key);
+          continue;
+        }
+        const canFire = await shouldFireAlert(key, Math.max(rule.cooldownSeconds, 1));
+        const isEscalation = !canFire && (await checkEscalation(rule, result.monitorId));
 
         if (!canFire && !isEscalation) {
           logger.debug("Alert in cooldown, skipping", { alertName: rule.name, alertId: rule.id });
@@ -105,16 +116,22 @@ export async function runEvaluationCycle(): Promise<void> {
           });
         }
 
-        const { channels } = await dispatchAlert(rule, result);
-        // If no channel took it, the next cycle after the cooldown tries again.
-        if (result.findingIds && (channels.length === 0 || channels.some(({ ok }) => ok))) {
-          await markReported(rule.id, result.findingIds);
+        try {
+          const { delivery } = await dispatchAlert(rule, result);
+          // If delivery failed, the next cycle after the cooldown tries again.
+          if (result.findingIds && delivery !== "failed") {
+            await markReported(rule.id, result.findingIds);
+          }
+        } catch (error) {
+          await clearCooldown(key);
+          throw error;
         }
       }
     }
 
     recordWorkerRun("alert");
   } catch (err) {
+    recordWorkerFailure("alert");
     logger.error("Evaluation cycle error", { error: String(err) });
   } finally {
     running = false;

@@ -9,14 +9,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade
 
-- The migration `0008_agent_health` adds four empty tables and changes no existing one. To go back to 0.3.2, start the old version: it ignores the new tables.
+- The migration `0009_agent_health` adds four empty tables and changes no existing one. To go back to 0.3.3, start the old version: it ignores the new tables.
 
 ### Added
 
 - `hiai-observe doctor` checks the Skills, MCP settings and plugins of Codex and Claude Code on your machine. It needs no server, sends nothing and starts none of the configured commands. See [Agent Health](docs/agent-health.md).
 - `hiai-observe doctor --upload --environment <name>` sends codes and counts to Observe. The new **Agent Health** page shows each environment, what is new, fixed or back, and what to do. Names, paths and contents stay on your machine.
 - The alert condition `agent_health` reports new errors in the agent setup. Its rule is created with the first upload and is off.
+
+## [0.3.3] - 2026-12-28
+
+- Uptime alerts evaluate consecutive failures per active monitor, including failed content checks on HTTP 200. Rules can detect missing checks and record recovery. Slow checks no longer overlap.
+- The internal alert history separates tests, recoveries and delivery results. Enable project channels in Settings to receive external alerts. Tests and background notifications now use the same decrypted credentials.
+- The readiness endpoint reports degraded workers and Docker log collection. The log reader resumes interrupted streams and tracks reconnects and dropped lines.
+- Retention now counts affected rows, processes multiple batches and resumes overdue work after a restart.
 - The email channel has an optional default recipient, so alert rules without their own channel can send email. Thanks to [@Harsh-07-Raja](https://github.com/Harsh-07-Raja) ([#36](https://github.com/HiAi-gg/hiai-observe/pull/36)).
+
+### Upgrade
+
+Migration `0008_retention_worker.sql` adds a checkpoint table on startup. The previous application can run with this table in place. Review retention policies and backups before upgrading. Expired records may be removed shortly after startup. To preserve earlier records, set `RETENTION_PRESERVE_BEFORE` to an ISO UTC timestamp before starting the new version. Rolling back the image cannot restore deleted data.
+
+Email delivery requires verified TLS on port 465 or STARTTLS on other ports. Project SMTP servers must use their own credentials.
 
 ## [0.3.2] - 2026-12-28
 

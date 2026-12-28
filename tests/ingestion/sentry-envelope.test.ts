@@ -9,7 +9,9 @@ function envelope(...items: Array<[string, unknown]>) {
   for (const [type, payload] of items) {
     lines.push(JSON.stringify({ type }), JSON.stringify(payload));
   }
-  return readEnvelope(bytes(lines.join("\n")))!;
+  const value = readEnvelope(bytes(lines.join("\n")));
+  if (!value) throw new Error("Expected an envelope");
+  return value;
 }
 
 describe("readEnvelope", () => {

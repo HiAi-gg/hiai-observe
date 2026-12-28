@@ -62,7 +62,7 @@ function normalizeSpanKind(kind: string | number | undefined): string {
   return spanKinds.includes(name)
     ? name
     : /^[0-5]$/.test(name)
-      ? spanKinds[Number(name)]!
+      ? (spanKinds[Number(name)] ?? "INTERNAL")
       : "INTERNAL";
 }
 

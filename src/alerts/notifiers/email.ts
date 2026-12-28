@@ -4,8 +4,8 @@
  * Sends alert notifications via SMTP with HTML formatting.
  */
 
+import { createTransport } from "nodemailer";
 import { config as appConfig } from "../../lib/config.js";
-import { logger } from "../../lib/logger.js";
 
 interface EmailAlert {
   to: string;
@@ -86,203 +86,60 @@ function escapeHtml(text: string): string {
     .replace(/"/g, "&quot;");
 }
 
-/**
- * Send an alert notification via SMTP.
- *
- * Uses native fetch with a simple SMTP-over-TCP approach,
- * or falls back to a configurable SMTP relay.
- */
+/** Use implicit TLS on 465 and verified STARTTLS for submission elsewhere. */
 export async function sendEmailAlert(
   alert: EmailAlert,
   config?: Record<string, string>,
 ): Promise<{ ok: boolean; error?: string }> {
+  // A project-defined host must use its own credentials.
+  const custom = Boolean(config?.host);
   const host = config?.host || appConfig.SMTP_HOST;
-  const port = Number(config?.port || appConfig.SMTP_PORT || 587);
-  const user = config?.user || appConfig.SMTP_USER;
-  const pass = config?.pass || appConfig.SMTP_PASS;
+  const port = Number(config?.port || (custom ? 587 : appConfig.SMTP_PORT));
+  const user = custom ? config?.user : appConfig.SMTP_USER;
+  const pass = custom ? config?.pass : appConfig.SMTP_PASS;
   const from = config?.from || appConfig.SMTP_FROM || user;
-
-  if (!host || !user || !pass) {
-    logger.warn("[email-notifier] SMTP not configured — skipping email alert");
-    return {
-      ok: false,
-      error: "SMTP not configured",
-    };
+  if (
+    !host ||
+    !from ||
+    !Number.isInteger(port) ||
+    port < 1 ||
+    port > 65535 ||
+    Boolean(user) !== Boolean(pass)
+  ) {
+    return { ok: false, error: "Incomplete SMTP settings" };
   }
-
-  // Build RFC 5322 message
-  const subject = `[HiAi Observe] ${alert.status.toUpperCase()}: ${alert.title}`;
-  const html = buildHtmlTemplate(alert);
-  const boundary = `----=_Part_${Date.now()}`;
-  const messageId = `<${Date.now()}.${Math.random().toString(36).slice(2)}@hiai-observe>`;
-
-  const headers = [
-    `From: HiAi Observe <${from}>`,
-    `To: ${alert.to}`,
-    `Subject: ${subject}`,
-    `Message-ID: ${messageId}`,
-    `Date: ${alert.timestamp.toUTCString()}`,
-    `MIME-Version: 1.0`,
-    `Content-Type: multipart/alternative; boundary="${boundary}"`,
-    "",
-  ].join("\r\n");
-
-  const body = [
-    `--${boundary}`,
-    `Content-Type: text/html; charset=utf-8`,
-    `Content-Transfer-Encoding: quoted-printable`,
-    "",
-    html,
-    "",
-    `--${boundary}--`,
-  ].join("\r\n");
-
-  const message = `${headers}\r\n${body}`;
-
-  // Real SMTP conversation over Bun native TCP
+  if (![from, alert.to].every((v) => /^[^\s,;<>@]+@[^\s,;<>@]+$/.test(v))) {
+    return { ok: false, error: "Invalid SMTP address" };
+  }
   try {
-    // Response queue for async SMTP reads
-    const responseQueue: string[] = [];
-    const waiters: Array<{
-      resolve: (v: string) => void;
-      reject: (e: Error) => void;
-    }> = [];
-
-    function pushResponse(data: string) {
-      const waiter = waiters.shift();
-      if (waiter) {
-        waiter.resolve(data);
-      } else {
-        responseQueue.push(data);
-      }
-    }
-
-    function smtpRead(): Promise<string> {
-      const queued = responseQueue.shift();
-      if (queued) return Promise.resolve(queued);
-      return new Promise((resolve, reject) => {
-        const timeout = setTimeout(() => {
-          const idx = waiters.findIndex((w) => w.resolve === resolve);
-          if (idx !== -1) waiters.splice(idx, 1);
-          reject(new Error("SMTP read timeout"));
-        }, 10_000);
-        waiters.push({
-          resolve: (v: string) => {
-            clearTimeout(timeout);
-            resolve(v);
-          },
-          reject: (e: Error) => {
-            clearTimeout(timeout);
-            reject(e);
-          },
-        });
-      });
-    }
-
-    const socket = await Bun.connect({
-      hostname: host,
+    const transport = createTransport({
+      host,
       port,
-      socket: {
-        data(_socket, data) {
-          pushResponse(data.toString());
-        },
-        open() {},
-        close() {},
-        error(_socket, err) {
-          const waiter = waiters.shift();
-          if (waiter) waiter.reject(err instanceof Error ? err : new Error(String(err)));
-        },
-      },
+      secure: port === 465,
+      requireTLS: port !== 465,
+      auth: user && pass ? { user, pass } : undefined,
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 15_000,
+      disableFileAccess: true,
+      disableUrlAccess: true,
     });
-
-    if (!socket) {
-      return { ok: false, error: "Failed to connect to SMTP server" };
-    }
-
-    async function smtpSend(line: string): Promise<string> {
-      socket.write(`${line}\r\n`);
-      return await smtpRead();
-    }
-
-    // Read the initial 220 greeting
-    const greeting = await smtpRead();
-    if (!greeting.startsWith("220")) {
-      socket.end();
-      return { ok: false, error: `SMTP greeting failed: ${greeting.trim()}` };
-    }
-
-    // EHLO
-    const ehloResp = await smtpSend(`EHLO ${host}`);
-    if (!ehloResp.includes("250")) {
-      const heloResp = await smtpSend(`HELO ${host}`);
-      if (!heloResp.includes("250")) {
-        socket.end();
-        return { ok: false, error: `SMTP HELO failed: ${heloResp.trim()}` };
-      }
-    }
-
-    // AUTH LOGIN
-    const authResp = await smtpSend("AUTH LOGIN");
-    if (!authResp.startsWith("334")) {
-      socket.end();
-      return {
-        ok: false,
-        error: `SMTP AUTH LOGIN rejected: ${authResp.trim()}`,
-      };
-    }
-
-    // Send username (base64)
-    const userResp = await smtpSend(Buffer.from(user!).toString("base64"));
-    if (!userResp.startsWith("334")) {
-      socket.end();
-      return { ok: false, error: `SMTP username rejected: ${userResp.trim()}` };
-    }
-
-    // Send password (base64)
-    const passResp = await smtpSend(Buffer.from(pass!).toString("base64"));
-    if (!passResp.startsWith("235")) {
-      socket.end();
-      return { ok: false, error: `SMTP auth failed: ${passResp.trim()}` };
-    }
-
-    // MAIL FROM
-    const fromResp = await smtpSend(`MAIL FROM:<${from}>`);
-    if (!fromResp.includes("250")) {
-      socket.end();
-      return {
-        ok: false,
-        error: `SMTP MAIL FROM rejected: ${fromResp.trim()}`,
-      };
-    }
-
-    // RCPT TO
-    const rcptResp = await smtpSend(`RCPT TO:<${alert.to}>`);
-    if (!rcptResp.includes("250")) {
-      socket.end();
-      return { ok: false, error: `SMTP RCPT TO rejected: ${rcptResp.trim()}` };
-    }
-
-    // DATA
-    const dataResp = await smtpSend("DATA");
-    if (!dataResp.startsWith("354")) {
-      socket.end();
-      return { ok: false, error: `SMTP DATA rejected: ${dataResp.trim()}` };
-    }
-
-    // Send message body (end with lone dot)
-    socket.write(`${message}\r\n.\r\n`);
-    const bodyResp = await smtpRead();
-    if (!bodyResp.includes("250")) {
-      socket.end();
-      return { ok: false, error: `SMTP message rejected: ${bodyResp.trim()}` };
-    }
-
-    // QUIT
-    await smtpSend("QUIT");
-    socket.end();
-    return { ok: true };
-  } catch (err) {
-    const errorMessage = err instanceof Error ? err.message : "Unknown error";
-    return { ok: false, error: `Email send failed: ${errorMessage}` };
+    const result = await transport.sendMail({
+      from: { name: "HiAi Observe", address: from },
+      to: alert.to,
+      subject: `[HiAi Observe] ${alert.status.toUpperCase()}: ${alert.title}`,
+      text: alert.details,
+      html: buildHtmlTemplate(alert),
+    });
+    return result.accepted.length ? { ok: true } : { ok: false, error: "SMTP recipient rejected" };
+  } catch (error) {
+    const code =
+      error &&
+      typeof error === "object" &&
+      "responseCode" in error &&
+      typeof error.responseCode === "number"
+        ? error.responseCode
+        : undefined;
+    return { ok: false, error: code ? `SMTP rejected message (${code})` : "SMTP delivery failed" };
   }
 }

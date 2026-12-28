@@ -72,17 +72,23 @@ Authentication: Bearer token or Basic auth (`apikey:`) in `Authorization` header
 
 ## Health
 
-### GET /health
+### GET /api/health
 
-Unauthenticated health check.
+Public health summary. A degraded service can still respond with HTTP 200.
+
+### GET /api/ready
+
+Use this endpoint for an independent availability probe. It returns HTTP 503 when dependencies, disk space, required workers or the enabled log pipeline are degraded. Startup grace periods apply. For worker timestamps and log counters, request `GET /api/health/details` with the admin key.
+
+Example of a healthy response
 
 **Response:**
 ```json
-{ "status": "ok", "version": "0.3.2" }
+{ "status": "ok", "version": "0.3.3" }
 ```
 
 ```bash
-curl http://localhost:8001/health
+curl http://localhost:8001/api/ready
 ```
 
 ---
@@ -1230,7 +1236,7 @@ Create alert rule.
 }
 ```
 
-Condition types: `error_rate`, `uptime_down`, `resource_threshold`, `trace_error`, `token_usage`, `ai_cost`, `recovery`, `cert_expiry`, `agent_health`
+Condition types: `error_rate`, `uptime_down`, `uptime_missing`, `resource_threshold`, `trace_count`, `trace_error`, `token_usage`, `ai_cost`, `recovery`, `cert_expiry`, `agent_health`
 
 `ai_cost` compares the estimated cost in USD, `token_usage` the number of tokens. Both count the last `duration` seconds and accept an optional `model`.
 
@@ -1292,7 +1298,11 @@ curl -X POST http://localhost:8001/api/alerts/ALERT_UUID/test
 
 ### GET /api/alerts/history
 
-Alert trigger history.
+Each trigger, recovery or test creates a history entry before delivery. The `context.delivery` field is `pending`, `journal` (history only), `delivered`, `partial` or `failed`. A rule with `channels: []` uses enabled project channels and records history only when none are configured. A disabled project channel is skipped.
+
+For projects that expect regular traces, set `trace_count` to `lt` with threshold 1 and a window in seconds (`duration`). Only spans in this project with a start time inside the window are counted.
+
+Uptime rules evaluate each active monitor independently. For `uptime_down`, use `gte` and the desired number of consecutive failed checks. For `uptime_missing`, the threshold counts elapsed monitor intervals since the last check or monitor creation. Recoveries include the monitor ID.
 
 **Query params:**
 - `alertId` (string, optional) — filter by alert

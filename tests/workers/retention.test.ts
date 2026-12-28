@@ -106,8 +106,8 @@ describe("batch deletion", () => {
     const fullBatch = Array(5000).fill({ id: "x" });
     const partialBatch = Array(200).fill({ id: "y" });
 
-    // 7 tables: getRetentionDays returns [] (default 30 days)
-    selectQueue = Array(7).fill([]);
+    // 9 tables: getRetentionDays returns [] (default 30 days)
+    selectQueue = Array(9).fill([]);
     // First table: full batch (5000) then partial (200). Others: single partial.
     executeResults = [
       fullBatch, // table 1, batch 1 (5000 → continue)
@@ -118,6 +118,8 @@ describe("batch deletion", () => {
       partialBatch, // table 5
       partialBatch, // table 6
       partialBatch, // table 7
+      partialBatch, // table 8
+      partialBatch, // table 9
     ];
 
     const { adminRoutes } = await import("../../src/workers/retention.js");
@@ -132,7 +134,7 @@ describe("batch deletion", () => {
 
     expect(res.status).toBe(200);
     // First table used 2 execute calls, others 1 each = 8 total
-    expect(db.execute).toHaveBeenCalledTimes(8);
+    expect(db.execute).toHaveBeenCalledTimes(10);
   });
 
   it("handles zero deletions gracefully", async () => {
@@ -174,7 +176,7 @@ describe("per-table retention config", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.defaultDays).toBe(30);
-    expect(body.tables).toHaveLength(7);
+    expect(body.tables).toHaveLength(9);
     expect(body.tables[0].retentionDays).toBe(30);
   });
 
@@ -196,7 +198,7 @@ describe("per-table retention config", () => {
 
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.tables).toHaveLength(7);
+    expect(body.tables).toHaveLength(9);
 
     const eventsConfig = body.tables.find((t: { tableName: string }) => t.tableName === "events");
     const tracesConfig = body.tables.find((t: { tableName: string }) => t.tableName === "traces");
@@ -207,7 +209,7 @@ describe("per-table retention config", () => {
     expect(logsConfig.retentionDays).toBe(30); // falls back to default
   });
 
-  it("lists all 7 tables", async () => {
+  it("lists all 9 tables", async () => {
     selectQueue = [[]];
 
     const { adminRoutes } = await import("../../src/workers/retention.js");
@@ -230,6 +232,8 @@ describe("per-table retention config", () => {
       "host_stats",
       "uptime_checks",
       "alert_history",
+      "agent_health_scans",
+      "agent_health_findings",
     ]);
   });
 });

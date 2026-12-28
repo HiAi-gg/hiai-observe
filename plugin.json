@@ -50,6 +50,11 @@
           "icon": "Server"
         },
         {
+          "label": "Agent Health",
+          "href": "/observe/agent-health",
+          "icon": "Stethoscope"
+        },
+        {
           "label": "Search",
           "href": "/observe/search",
           "icon": "Search"
@@ -151,6 +156,9 @@
       "/api/infrastructure/hosts",
       "/api/infrastructure/gpu",
       "/api/infrastructure/overview",
+      "/api/agent-health/environments",
+      "/api/agent-health/environments/{id}/scans",
+      "/api/agent-health/scans/{id}",
       "/api/search",
       "/api/projects",
       "/api/tenant/{tenantId}/health",
@@ -190,6 +198,7 @@
       "/api/comments/{id}",
       "/api/incidents",
       "/api/incidents/{id}",
+      "/api/agent-health/scans",
       "/api/maintenance",
       "/api/maintenance/{id}",
       "/api/notifications",

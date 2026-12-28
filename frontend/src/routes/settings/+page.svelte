@@ -70,6 +70,7 @@ const METRICS: Record<
   trace_error: { label: "Failed spans", unit: "spans", threshold: 5, duration: 300 },
   ai_cost: { label: "AI cost", unit: "USD", threshold: 5, duration: 86_400 },
   token_usage: { label: "AI tokens", unit: "tokens", threshold: 1_000_000, duration: 86_400 },
+  agent_health: { label: "New Agent Health errors", unit: "errors", threshold: 1 },
   uptime_down: { label: "Failed uptime checks in a row", unit: "checks", threshold: 3 },
   cpu: {
     label: "CPU usage",
@@ -101,7 +102,7 @@ const metric = $derived(METRICS[newAlertMetric]!);
 function selectMetric() {
   newAlertThreshold = metric.threshold;
   newAlertDuration = metric.duration ?? 300;
-  newAlertOperator = newAlertMetric === "uptime_down" ? "gte" : "gt";
+  newAlertOperator = ["uptime_down", "agent_health"].includes(newAlertMetric) ? "gte" : "gt";
 }
 
 function describeCondition({
@@ -422,7 +423,7 @@ $effect(() => {
               <p class="text-sm font-medium">{alert.name}</p>
               <p class="text-xs text-[var(--muted-foreground)]">
                 {describeCondition(alert.condition)}
-                &middot; {alert.channels.map((c) => c.type).join(", ")}
+                &middot; {alert.channels.map((c) => c.type).join(", ") || "project channels"}{alert.isActive ? "" : " · off"}
               </p>
             </div>
             <div class="flex items-center gap-2">

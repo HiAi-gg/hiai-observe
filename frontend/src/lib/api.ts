@@ -537,7 +537,8 @@ export async function createAlert(data: {
       | "token_usage"
       | "ai_cost"
       | "recovery"
-      | "cert_expiry";
+      | "cert_expiry"
+      | "agent_health";
     threshold: number;
     duration?: number;
     operator: "gt" | "lt" | "eq" | "gte" | "lte";
@@ -550,6 +551,13 @@ export async function createAlert(data: {
   return apiFetch<AlertRule>("/api/alerts", {
     method: "POST",
     body: JSON.stringify(data),
+  });
+}
+
+export async function setAlertActive(id: string, isActive: boolean) {
+  return apiFetch<AlertRule>(`/api/alerts/${id}`, {
+    method: "PUT",
+    body: JSON.stringify({ isActive }),
   });
 }
 
@@ -1457,4 +1465,84 @@ export async function deleteMonitor(id: string) {
   return apiFetch<{ deleted: boolean }>(`/api/monitors/${id}`, {
     method: "DELETE",
   });
+}
+
+// --- Agent Health ---
+
+export type AgentHealthSeverity = "critical" | "error" | "warning" | "info";
+
+export interface AgentHealthCounts {
+  critical: number;
+  errors: number;
+  warnings: number;
+  info: number;
+}
+
+export interface AgentHealthFinding {
+  code: string;
+  severity: AgentHealthSeverity;
+  client: string;
+  component: string;
+  fingerprint: string;
+  change?: "new" | "reopened" | null;
+}
+
+export interface AgentHealthScan extends AgentHealthCounts {
+  id: string;
+  environmentId: string;
+  scopeId: string;
+  scannedAt: string;
+  scannerVersion: string;
+  complete: boolean;
+  checked: number;
+  coverage: Array<{
+    client?: string;
+    component: string;
+    result: string;
+    reason?: string;
+    count: number;
+  }>;
+  changes: {
+    status: "baseline" | "compared" | "partial" | "no-baseline" | "late";
+    comparedTo: { id: string; scannedAt: string } | null;
+    new: number;
+    reopened: number;
+    resolved: number;
+    unverified: number;
+  };
+}
+
+export interface AgentHealthScanDetail extends AgentHealthScan {
+  findings: AgentHealthFinding[];
+  resolvedFindings: AgentHealthFinding[];
+}
+
+export interface AgentHealthEnvironment {
+  id: string;
+  projectId: string;
+  name: string;
+  latest: AgentHealthScan | null;
+  open: AgentHealthCounts | null;
+}
+
+export async function getAgentHealthEnvironments() {
+  const qs = withProject(new URLSearchParams({ limit: "200" }));
+  return apiFetch<{ data: AgentHealthEnvironment[]; total: number }>(
+    `/api/agent-health/environments?${qs}`,
+  );
+}
+
+export async function getAgentHealthScans(
+  environmentId: string,
+  params: { limit: number; offset: number; from?: string },
+) {
+  const qs = new URLSearchParams({ limit: String(params.limit), offset: String(params.offset) });
+  if (params.from) qs.set("from", params.from);
+  return apiFetch<{ data: AgentHealthScan[]; total: number }>(
+    `/api/agent-health/environments/${environmentId}/scans?${qs}`,
+  );
+}
+
+export async function getAgentHealthScan(id: string) {
+  return apiFetch<AgentHealthScanDetail>(`/api/agent-health/scans/${id}`);
 }

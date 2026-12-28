@@ -26,6 +26,7 @@ const DEFAULT_LIMITS: Record<string, RateLimitConfig> = {
 
 const KEY_LIMITS: Record<string, RateLimitConfig> = {
   "/api": { windowMs: 60_000, maxRequests: 200 },
+  "/api/agent-health/scans": { windowMs: 60_000, maxRequests: 60 },
   "/v1": { windowMs: 60_000, maxRequests: 2000 },
   "/api/:projectId/store": { windowMs: 60_000, maxRequests: 10000 },
   "/api/:projectId/envelope": { windowMs: 60_000, maxRequests: 10000 },

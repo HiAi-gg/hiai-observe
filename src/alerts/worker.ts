@@ -11,6 +11,7 @@ import { db } from "../store/db.js";
 import { getLatestHostStats } from "../store/infra.js";
 import { alertHistory } from "../store/schema.js";
 import { recordWorkerRun } from "../workers/health.js";
+import { closeFixedEvents, markReported } from "./agent-health.js";
 import { shouldFireAlert } from "./dedup.js";
 import { dispatchAlert } from "./dispatcher.js";
 import { type AlertRule, evaluateRules } from "./rules-engine.js";
@@ -49,7 +50,7 @@ async function checkEscalation(rule: AlertRule): Promise<boolean> {
  * (slow DB, large alert set, slow downstream notifier), we skip the new tick
  * rather than pile on. The next interval will catch up.
  */
-async function runEvaluationCycle(): Promise<void> {
+export async function runEvaluationCycle(): Promise<void> {
   if (running) {
     logger.debug("Alert eval: previous cycle still running, skipping");
     return;
@@ -73,12 +74,17 @@ async function runEvaluationCycle(): Promise<void> {
     // Get all unique project IDs with active alerts
     const activeAlerts = await db.query.alerts.findMany({
       where: (alerts, { eq }) => eq(alerts.isActive, true),
-      columns: { projectId: true },
+      columns: { projectId: true, condition: true },
     });
 
     const projectIds = [...new Set(activeAlerts.map((a) => a.projectId))];
 
+    const watchesAgents = new Set(
+      activeAlerts.filter((a) => a.condition?.type === "agent_health").map((a) => a.projectId),
+    );
+
     for (const projectId of projectIds) {
+      if (watchesAgents.has(projectId)) await closeFixedEvents(projectId);
       const triggered = await evaluateRules(projectId, resourceValues);
 
       for (const { rule, result } of triggered) {
@@ -99,7 +105,11 @@ async function runEvaluationCycle(): Promise<void> {
           });
         }
 
-        await dispatchAlert(rule, result);
+        const { channels } = await dispatchAlert(rule, result);
+        // If no channel took it, the next cycle after the cooldown tries again.
+        if (result.findingIds && (channels.length === 0 || channels.some(({ ok }) => ok))) {
+          await markReported(rule.id, result.findingIds);
+        }
       }
     }
 

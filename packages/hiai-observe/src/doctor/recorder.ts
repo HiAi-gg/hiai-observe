@@ -12,7 +12,7 @@ export interface Place {
 const EXPECTED = new Set<Reason>(["native-format", "client-managed"]);
 const RANK: Record<Severity, number> = { critical: 3, error: 2, warning: 1, info: 0 };
 
-export const isComplete = (checks: Check[]): boolean =>
+export const isComplete = (checks: Array<Pick<Check, "result" | "reason">>): boolean =>
   checks.every(
     ({ result, reason }) =>
       result === "checked" || result === "absent" || (reason && EXPECTED.has(reason)),

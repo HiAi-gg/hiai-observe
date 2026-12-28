@@ -118,6 +118,7 @@ export async function dispatchAlert(
         threshold: result.threshold,
         message: result.message,
       },
+      ...(result.findingIds && { findingIds: result.findingIds }),
       channelResults,
     },
   });

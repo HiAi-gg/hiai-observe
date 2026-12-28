@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.3.2] - 2026-12-28
 
-A small release: every notification channel can now be set up in the dashboard, and the host agent reports containers and NVIDIA GPUs.
+A small release: the host agent reports containers and NVIDIA GPUs, and Settings covers all ten notification channels.
 
 ### Upgrade
 
@@ -18,7 +18,7 @@ A small release: every notification channel can now be set up in the dashboard, 
 
 ### Added
 
-- **Settings → Notifications** has a form for each of the ten channels. Each one is saved separately, and tokens stay hidden.
+- **Settings → Notifications** has a form for each of the ten channels, like the **Alerts** page. Each one is saved separately, and tokens stay hidden.
 - The alert form in **Settings** offers all ten channels, with a hint for the target.
 - `hiai-observe-agent` reports running containers and NVIDIA GPUs. A host without Docker or `nvidia-smi` reports as before.
 - `--url` for the demo command sets the address it prints.

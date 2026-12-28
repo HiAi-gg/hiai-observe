@@ -56,7 +56,7 @@ const reply = (diagnostics: unknown[], exit = 0) =>
 
 describe("doctor: portable plugins", () => {
   it("uses the pinned engine", () => {
-    expect(engine.version).toBe("0.0.7");
+    expect(engine.version).toBe("0.0.8");
   });
 
   it("passes a valid plugin, directly and in plugins/<name>", async () => {
@@ -80,7 +80,7 @@ describe("doctor: portable plugins", () => {
     expect(total(report)).toBe(expected.diagnostics.length);
     expect(codes(report)).toContain("DOC-2099");
     expect(exitCode(report)).toBe(1);
-    expect(report.coverage.engine?.version).toBe("0.0.7");
+    expect(report.coverage.engine?.version).toBe("0.0.8");
   });
 
   const HOOKS = {

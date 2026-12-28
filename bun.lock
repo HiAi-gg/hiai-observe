@@ -37,7 +37,7 @@
         "hiai-observe-agent": "./dist/agent.js",
       },
       "dependencies": {
-        "@hiai-gg/agent-plugins-doctor": "0.0.7",
+        "@hiai-gg/agent-plugins-doctor": "0.0.8",
         "@modelcontextprotocol/sdk": "1.32.3",
         "smol-toml": "1.9.1",
         "yaml": "2.9.1",
@@ -191,7 +191,7 @@
 
     "@esbuild/win32-x64": ["@esbuild/win32-x64@0.25.12", "", { "os": "win32", "cpu": "x64" }, "sha512-alJC0uCZpTFrSL0CCDjcgleBXPnCrEAhTBILpeAp7M/OFgoqtAetfBzX0xM00MUsVVPpVjlPuMbREqnZCXaTnA=="],
 
-    "@hiai-gg/agent-plugins-doctor": ["@hiai-gg/agent-plugins-doctor@0.0.7", "", { "peerDependencies": { "commander": "^13.0.0" }, "bin": { "agent-plugins-doctor": "bin/cli.js" } }, "sha512-3kshBedhpzqz8kee28eX3fEAXk7fGrY3bfG7Wf4eig24wj7YCALRxqGU+0EbwIKFSrkuSecF2yK/AFwr1hBOrg=="],
+    "@hiai-gg/agent-plugins-doctor": ["@hiai-gg/agent-plugins-doctor@0.0.8", "", { "peerDependencies": { "commander": "^13.0.0" }, "bin": { "agent-plugins-doctor": "bin/cli.js" } }, "sha512-xm2u475pelbH9nKhbl8hAyitM9a2MDw/1xVMjKTrqI1c+xXRuwF653qWChidNc2EU+GBoe96tz5IfXZHp6pAHg=="],
 
     "@hiai-gg/hiai-observe": ["@hiai-gg/hiai-observe@workspace:packages/hiai-observe"],
 

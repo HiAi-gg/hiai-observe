@@ -26,20 +26,21 @@ function clampDateRange(from?: Date, to?: Date, defaultDays = 7): { from: Date; 
   return { from: effectiveFrom, to: effectiveTo };
 }
 
+// Titles and log lines come from outside. A spreadsheet would run a text cell
+// that starts like a formula, so it gets an apostrophe in front.
+function csvCell(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  const text = String(value);
+  const safe = typeof value === "string" && /^\s*[=+\-@]|^[\t\r]/.test(text) ? `'${text}` : text;
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+}
+
 function toCsv(rows: Record<string, unknown>[]): string {
   if (rows.length === 0) return "";
   const headers = Object.keys(rows[0]!);
   const lines = [headers.join(",")];
   for (const row of rows) {
-    const values = headers.map((h) => {
-      const v = row[h];
-      if (v === null || v === undefined) return "";
-      const s = String(v);
-      return s.includes(",") || s.includes('"') || s.includes("\n")
-        ? `"${s.replace(/"/g, '""')}"`
-        : s;
-    });
-    lines.push(values.join(","));
+    lines.push(headers.map((h) => csvCell(row[h])).join(","));
   }
   return lines.join("\n");
 }

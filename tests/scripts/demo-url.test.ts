@@ -35,4 +35,9 @@ describe("resolveDemoUrl", () => {
       "https://inline.example.com",
     );
   });
+
+  it("ignores --url when its value starts with --", () => {
+    expect(resolveDemoUrl(["--url", "--remove"], defaults)).toBe("http://localhost:8001");
+    expect(resolveDemoUrl(["--url=--remove"], defaults)).toBe("http://localhost:8001");
+  });
 });

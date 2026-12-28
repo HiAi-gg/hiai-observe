@@ -2,6 +2,7 @@
  * Add a "Demo shop" project with sample data, next to your own projects.
  *
  *   docker compose exec app bun dist/demo.js            create it and print its key
+ *   docker compose exec app bun dist/demo.js --url URL  use a custom dashboard URL
  *   docker compose exec app bun dist/demo.js --remove   delete it
  *
  * The data tells one story. Release shop@2.4.0 looks up orders without closing
@@ -411,10 +412,10 @@ export function resolveDemoUrl(
   const eqFlag = argv.find((arg) => arg.startsWith("--url="));
   if (eqFlag) {
     const value = eqFlag.slice("--url=".length).replace(/\/+$/, "");
-    if (value) return value;
+    if (value && !value.startsWith("--")) return value;
   }
   const idx = argv.indexOf("--url");
-  if (idx !== -1 && argv[idx + 1]) {
+  if (idx !== -1 && argv[idx + 1] && !argv[idx + 1].startsWith("--")) {
     return argv[idx + 1].replace(/\/+$/, "");
   }
   if (cfg.BETTER_AUTH_URL !== "http://localhost:8001") {

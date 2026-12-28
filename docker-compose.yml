@@ -98,6 +98,7 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       CORS_ORIGIN: ${CORS_ORIGIN:-false}
       HIAI_OBSERVE_API_KEY: ${HIAI_OBSERVE_API_KEY:-}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:${PORT:-8001}}
       RETENTION_DAYS: ${RETENTION_DAYS:-30}
       DOCKER_HOST: "http://docker-socket-proxy:2375"
     volumes:

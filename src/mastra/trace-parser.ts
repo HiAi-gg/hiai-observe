@@ -182,7 +182,7 @@ function isMastraAgent(attrs: Record<string, string>): boolean {
 
 /** Provider / system key. Returns the first non-empty match. */
 function readSystem(attrs: Record<string, string>): string | null {
-  return attrs["gen_ai.provider.name"] ?? attrs["gen_ai.system"] ?? attrs["vendor"] ?? null;
+  return attrs["gen_ai.provider.name"] ?? attrs["gen_ai.system"] ?? attrs.vendor ?? null;
 }
 
 /** Operation name (`chat`, `embeddings`, `text_completion`, ...). */
@@ -291,7 +291,7 @@ function inferFramework(attrs: Record<string, string>): string {
     // Strip a generic "instrumentation-*" prefix to give a stable label
     // (e.g. "instrumentation-openai" → "openai").
     const match = s.match(/^instrumentation-(.+)$/);
-    if (match && match[1]) return match[1].replace(/[-_]/g, ".");
+    if (match?.[1]) return match[1].replace(/[-_]/g, ".");
   }
   return readSystem(attrs) ?? "unknown";
 }
@@ -431,7 +431,8 @@ export function buildSpanTree(spans: ParsedSpan[]): SpanTreeNode[] {
 
   // Link children to parents
   for (const span of spans) {
-    const node = nodes.get(span.spanId)!;
+    const node = nodes.get(span.spanId);
+    if (!node) continue;
     if (span.parentSpanId && nodes.has(span.parentSpanId)) {
       nodes.get(span.parentSpanId)?.children.push(node);
     } else {

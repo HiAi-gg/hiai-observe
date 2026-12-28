@@ -1,18 +1,6 @@
-import { and, eq } from "drizzle-orm";
-import { shouldFireAlert } from "../alerts/dedup.js";
-import { dispatchAlert } from "../alerts/dispatcher.js";
-import type {
-  AlertChannel,
-  AlertCondition,
-  AlertEvaluationResult,
-  AlertRule,
-  AlertSeverity,
-} from "../alerts/rules-engine.js";
 import { logger } from "../lib/logger.js";
-import { db } from "../store/db.js";
-import { alerts as alertsTable } from "../store/schema.js";
-import { getMonitor, getMonitors, insertCheck } from "../store/uptime.js";
-import { recordWorkerRun } from "../workers/health.js";
+import { getMonitors, insertCheck } from "../store/uptime.js";
+import { recordWorkerFailure, recordWorkerRun } from "../workers/health.js";
 import { checkCert } from "./checks/cert-check.js";
 import { runDnsCheck } from "./checks/dns-check.js";
 import { runGrpcCheck } from "./checks/grpc-check.js";
@@ -27,8 +15,7 @@ const TICK_INTERVAL_MS = 10_000;
 // Track next check time per monitor
 const nextCheckAt = new Map<string, { nextAt: number; intervalSeconds: number }>();
 
-// Track monitor state for recovery detection
-const monitorState = new Map<string, { wasDown: boolean; consecutiveFailures: number }>();
+const inFlight = new Set<string>();
 
 // ── Main Tick ──────────────────────────────────────────────────────────────
 async function tick() {
@@ -46,7 +33,6 @@ async function tick() {
     for (const id of idsToCheck) {
       if (!activeIds.has(id)) {
         nextCheckAt.delete(id);
-        monitorState.delete(id);
       }
     }
 
@@ -63,7 +49,7 @@ async function tick() {
     // Find monitors due for check
     const dueMonitors = activeMonitors.filter((m: { id: string }) => {
       const schedule = nextCheckAt.get(m.id);
-      return schedule && now >= schedule.nextAt;
+      return schedule && now >= schedule.nextAt && !inFlight.has(m.id);
     });
 
     if (dueMonitors.length === 0) {
@@ -71,7 +57,7 @@ async function tick() {
       return;
     }
 
-    await Promise.allSettled(
+    const outcomes = await Promise.allSettled(
       dueMonitors.map(
         async (monitor: {
           id: string;
@@ -95,205 +81,140 @@ async function tick() {
           tls: boolean | null;
           serviceName: string | null;
         }) => {
-          let result: {
-            statusCode: number | null;
-            responseTimeMs: number;
-            error: string | null;
-            success: boolean;
-            certExpiry: Date | null;
-          };
+          inFlight.add(monitor.id);
+          try {
+            let result: {
+              statusCode: number | null;
+              responseTimeMs: number;
+              error: string | null;
+              success: boolean;
+              certExpiry: Date | null;
+            };
 
-          if (monitor.type === "dns") {
-            let hostname: string;
-            try {
-              hostname = new URL(monitor.url).hostname;
-            } catch {
-              hostname = monitor.url;
-            }
-            const dnsResult = await runDnsCheck({
-              host: hostname,
-              recordType: monitor.dnsRecordType ?? "A",
-              expectedValue: monitor.dnsExpectedValue ?? undefined,
-              resolver: monitor.dnsResolver ?? undefined,
-            });
-            result = {
-              statusCode: null,
-              responseTimeMs: dnsResult.responseTimeMs,
-              error: dnsResult.error ?? null,
-              success: dnsResult.status === "up",
-              certExpiry: null,
-            };
-          } else if (monitor.type === "ping") {
-            let hostname: string;
-            try {
-              hostname = new URL(monitor.url).hostname;
-            } catch {
-              hostname = monitor.url;
-            }
-            const pingResult = await runPingCheck({
-              host: hostname,
-              timeoutMs: CHECK_TIMEOUT_MS,
-            });
-            result = {
-              statusCode: null,
-              responseTimeMs: pingResult.responseTimeMs,
-              error: pingResult.error ?? null,
-              success: pingResult.status === "up",
-              certExpiry: null,
-            };
-          } else if (monitor.type === "tcp") {
-            // Accept tcp://host:port, bare host:port, or { host, port } on the
-            // monitor record. Fall back to port 0 → immediately DOWN rather
-            // than crashing the worker.
-            let tcpHost: string | null = null;
-            let tcpPort = 0;
-            const parsed = parseTcpTarget(monitor.url);
-            if (parsed) {
-              tcpHost = parsed.host;
-              tcpPort = parsed.port;
-            } else if (monitor.host && monitor.port) {
-              tcpHost = monitor.host;
-              tcpPort = monitor.port;
-            }
-            if (!tcpHost || tcpPort <= 0) {
-              result = {
-                statusCode: null,
-                responseTimeMs: 0,
-                error: `Invalid TCP target: "${monitor.url}" (expected tcp://host:port or host:port)`,
-                success: false,
-                certExpiry: null,
-              };
-            } else {
-              const tcpResult = await runTcpCheck({
-                host: tcpHost,
-                port: tcpPort,
-                timeoutMs: TCP_TIMEOUT_MS,
+            if (monitor.type === "dns") {
+              let hostname: string;
+              try {
+                hostname = new URL(monitor.url).hostname;
+              } catch {
+                hostname = monitor.url;
+              }
+              const dnsResult = await runDnsCheck({
+                host: hostname,
+                recordType: monitor.dnsRecordType ?? "A",
+                expectedValue: monitor.dnsExpectedValue ?? undefined,
+                resolver: monitor.dnsResolver ?? undefined,
               });
               result = {
                 statusCode: null,
-                responseTimeMs: tcpResult.responseTimeMs,
-                error: tcpResult.error ?? null,
-                success: tcpResult.isUp,
+                responseTimeMs: dnsResult.responseTimeMs,
+                error: dnsResult.error ?? null,
+                success: dnsResult.status === "up",
                 certExpiry: null,
               };
-            }
-          } else if (monitor.type === "grpc") {
-            const grpcResult = await runGrpcCheck({
-              host: monitor.host ?? new URL(monitor.url).hostname,
-              port: monitor.port ?? 50051,
-              timeout: CHECK_TIMEOUT_MS,
-              serviceName: monitor.serviceName ?? "",
-              tls: monitor.tls ?? false,
-            });
-            result = {
-              statusCode: null,
-              responseTimeMs: grpcResult.responseTime,
-              error: grpcResult.error ?? null,
-              success: grpcResult.isUp,
-              certExpiry: null,
-            };
-          } else {
-            result = await runHttpCheck(monitor.url, {
-              method: (monitor.method ?? "GET") as HttpCheckConfig["method"],
-              headers: monitor.headers ?? undefined,
-              body: monitor.body ?? undefined,
-              authType: (monitor.authType ?? undefined) as HttpCheckConfig["authType"],
-              authValue: monitor.authValue ?? undefined,
-              maxRedirects: monitor.maxRedirects ?? undefined,
-              keyword: monitor.keyword ?? undefined,
-              keywordNot: monitor.keywordNot ?? undefined,
-            });
-          }
-
-          await insertCheck({
-            monitorId: monitor.id,
-            statusCode: result.statusCode,
-            responseTimeMs: result.responseTimeMs,
-            error: result.error,
-            success: result.success,
-            certExpiry: result.certExpiry,
-          });
-
-          // Recovery detection
-          const state = monitorState.get(monitor.id) ?? { wasDown: false, consecutiveFailures: 0 };
-          if (result.success) {
-            if (state.wasDown) {
-              logger.info("Monitor recovery detected", { monitorId: monitor.id, url: monitor.url });
-              // Fire recovery notification via alert system
+            } else if (monitor.type === "ping") {
+              let hostname: string;
               try {
-                const monitorRecord = await getMonitor(monitor.id);
-                if (monitorRecord?.projectId) {
-                  const projectRules = await db
-                    .select()
-                    .from(alertsTable)
-                    .where(
-                      and(
-                        eq(alertsTable.projectId, monitorRecord.projectId),
-                        eq(alertsTable.isActive, true),
-                      ),
-                    );
-
-                  for (const ruleRow of projectRules) {
-                    const condition = ruleRow.condition as AlertCondition | null;
-                    if (condition?.type !== "uptime_down") continue;
-
-                    const rule: AlertRule = {
-                      id: ruleRow.id,
-                      name: ruleRow.name,
-                      projectId: ruleRow.projectId,
-                      severity: (ruleRow.severity as AlertSeverity) ?? "warning",
-                      condition,
-                      channels: (ruleRow.channels as AlertChannel[]) ?? [],
-                      isActive: ruleRow.isActive,
-                      cooldownSeconds: ruleRow.cooldownSeconds,
-                      createdAt: ruleRow.createdAt,
-                    };
-
-                    const recoveryResult: AlertEvaluationResult = {
-                      triggered: true,
-                      currentValue: 0,
-                      threshold: condition.consecutiveFailures ?? 3,
-                      message: `Monitor "${monitor.url}" recovered — back online`,
-                    };
-
-                    const canFire = await shouldFireAlert(`${rule.id}:recovery`);
-                    if (!canFire) continue;
-                    await dispatchAlert(rule, recoveryResult, "recovered");
-                    logger.info("Recovery alert dispatched", {
-                      ruleId: rule.id,
-                      monitorId: monitor.id,
-                    });
-                    break; // Only one recovery alert per monitor
-                  }
-                }
-              } catch (recoveryErr) {
-                logger.error("Failed to dispatch recovery alert", {
-                  error: String(recoveryErr),
-                  monitorId: monitor.id,
-                });
+                hostname = new URL(monitor.url).hostname;
+              } catch {
+                hostname = monitor.url;
               }
+              const pingResult = await runPingCheck({
+                host: hostname,
+                timeoutMs: CHECK_TIMEOUT_MS,
+              });
+              result = {
+                statusCode: null,
+                responseTimeMs: pingResult.responseTimeMs,
+                error: pingResult.error ?? null,
+                success: pingResult.status === "up",
+                certExpiry: null,
+              };
+            } else if (monitor.type === "tcp") {
+              // Accept tcp://host:port, bare host:port, or { host, port } on the
+              // monitor record. Fall back to port 0 → immediately DOWN rather
+              // than crashing the worker.
+              let tcpHost: string | null = null;
+              let tcpPort = 0;
+              const parsed = parseTcpTarget(monitor.url);
+              if (parsed) {
+                tcpHost = parsed.host;
+                tcpPort = parsed.port;
+              } else if (monitor.host && monitor.port) {
+                tcpHost = monitor.host;
+                tcpPort = monitor.port;
+              }
+              if (!tcpHost || tcpPort <= 0) {
+                result = {
+                  statusCode: null,
+                  responseTimeMs: 0,
+                  error: `Invalid TCP target: "${monitor.url}" (expected tcp://host:port or host:port)`,
+                  success: false,
+                  certExpiry: null,
+                };
+              } else {
+                const tcpResult = await runTcpCheck({
+                  host: tcpHost,
+                  port: tcpPort,
+                  timeoutMs: TCP_TIMEOUT_MS,
+                });
+                result = {
+                  statusCode: null,
+                  responseTimeMs: tcpResult.responseTimeMs,
+                  error: tcpResult.error ?? null,
+                  success: tcpResult.isUp,
+                  certExpiry: null,
+                };
+              }
+            } else if (monitor.type === "grpc") {
+              const grpcResult = await runGrpcCheck({
+                host: monitor.host ?? new URL(monitor.url).hostname,
+                port: monitor.port ?? 50051,
+                timeout: CHECK_TIMEOUT_MS,
+                serviceName: monitor.serviceName ?? "",
+                tls: monitor.tls ?? false,
+              });
+              result = {
+                statusCode: null,
+                responseTimeMs: grpcResult.responseTime,
+                error: grpcResult.error ?? null,
+                success: grpcResult.isUp,
+                certExpiry: null,
+              };
+            } else {
+              result = await runHttpCheck(monitor.url, {
+                method: (monitor.method ?? "GET") as HttpCheckConfig["method"],
+                headers: monitor.headers ?? undefined,
+                body: monitor.body ?? undefined,
+                authType: (monitor.authType ?? undefined) as HttpCheckConfig["authType"],
+                authValue: monitor.authValue ?? undefined,
+                maxRedirects: monitor.maxRedirects ?? undefined,
+                keyword: monitor.keyword ?? undefined,
+                keywordNot: monitor.keywordNot ?? undefined,
+              });
             }
-            state.wasDown = false;
-            state.consecutiveFailures = 0;
-          } else {
-            state.consecutiveFailures++;
-            if (state.consecutiveFailures >= 3) {
-              state.wasDown = true;
-            }
-          }
-          monitorState.set(monitor.id, state);
 
-          // Schedule next check
-          const schedule = nextCheckAt.get(monitor.id);
-          if (schedule) {
-            schedule.nextAt = now + monitor.intervalSeconds * 1000;
+            await insertCheck({
+              monitorId: monitor.id,
+              statusCode: result.statusCode,
+              responseTimeMs: result.responseTimeMs,
+              error: result.error,
+              success: result.success,
+              certExpiry: result.certExpiry,
+            });
+          } finally {
+            inFlight.delete(monitor.id);
+            const schedule = nextCheckAt.get(monitor.id);
+            if (schedule) schedule.nextAt = now + schedule.intervalSeconds * 1000;
           }
         },
       ),
     );
 
+    const failures = outcomes.filter((o) => o.status === "rejected").length;
+    if (failures) throw new Error(`${failures} monitor checks could not be stored`);
     recordWorkerRun("uptime");
   } catch (err) {
+    recordWorkerFailure("uptime");
     logger.error("Uptime tick error", { error: String(err) });
   }
 }
@@ -317,7 +238,7 @@ export function stopUptimeWorker() {
     timer = null;
   }
   nextCheckAt.clear();
-  monitorState.clear();
+
   running = false;
   logger.info("Uptime worker stopped");
 }

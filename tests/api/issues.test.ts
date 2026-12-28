@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createChain, createStoreMock, type Rows } from "./query-mock.js";
 
 const UUID1 = "550e8400-e29b-41d4-a716-446655440000";
 const UUID2 = "660e8400-e29b-41d4-a716-446655440001";
@@ -27,41 +28,9 @@ const mockEvent = {
   createdAt: new Date("2026-01-15"),
 };
 
-// ── Create a reusable chainable mock helper ───────────────────────────
-function createChain(result: any) {
-  const chain: any = {};
-  const methods = [
-    "from",
-    "where",
-    "orderBy",
-    "limit",
-    "offset",
-    "returning",
-    "set",
-    "values",
-    "for",
-    "delete",
-    "groupBy",
-  ];
-  for (const m of methods) {
-    chain[m] = vi.fn().mockReturnValue(chain);
-  }
-  chain.then = (resolve: Function, reject?: Function) =>
-    Promise.resolve(result).then(resolve, reject);
-  return chain;
-}
-
 // ── Mock db ───────────────────────────────────────────────────────────
-vi.mock("../../src/store/db.js", () => {
-  const db: any = {
-    select: vi.fn(),
-    insert: vi.fn(),
-    update: vi.fn(),
-    delete: vi.fn(),
-    transaction: vi.fn((fn: any) => fn(db)), // tx === db so mock chains apply inside transactions
-  };
-  return { db };
-});
+const { db, mockSelectSequence } = createStoreMock();
+vi.mock("../../src/store/db.js", () => ({ db }));
 
 // ── Mock schema ───────────────────────────────────────────────────────
 vi.mock("../../src/store/schema.js", () => ({
@@ -79,38 +48,23 @@ vi.mock("../../src/store/schema.js", () => ({
 
 // ── Mock drizzle-orm ─────────────────────────────────────────────────
 vi.mock("drizzle-orm", () => ({
-  eq: vi.fn((col: any, val: any) => ({ col, val, op: "eq" })),
-  and: vi.fn((...args: any[]) => ({ args, op: "and" })),
-  ilike: vi.fn((col: any, val: any) => ({ col, val, op: "ilike" })),
-  desc: vi.fn((col: any) => ({ col, op: "desc" })),
+  eq: vi.fn((col: unknown, val: unknown) => ({ col, val, op: "eq" })),
+  and: vi.fn((...args: unknown[]) => ({ args, op: "and" })),
+  ilike: vi.fn((col: unknown, val: unknown) => ({ col, val, op: "ilike" })),
+  desc: vi.fn((col: unknown) => ({ col, op: "desc" })),
   count: vi.fn(() => ({ op: "count" })),
 }));
-
-// ── Capture db mock ──────────────────────────────────────────────────
-const dbModule = await import("../../src/store/db.js");
 
 // ── Import plugin AFTER mocks ─────────────────────────────────────────
 const { issuesPlugin } = await import("../../src/api/issues.js");
 
 // ── Helpers ──────────────────────────────────────────────────────────
-function mockSelectSequence(results: any[]) {
-  let callIdx = 0;
-  vi.mocked(dbModule.db.select).mockImplementation(() => {
-    const idx = callIdx++;
-    return createChain(results[Math.min(idx, results.length - 1)]);
-  });
-}
-
-function _mockInsert() {
-  vi.mocked(dbModule.db.insert).mockReturnValue(createChain(undefined) as any);
-}
-
-function mockUpdate(returningValue: any[] = []) {
-  vi.mocked(dbModule.db.update).mockReturnValue(createChain(returningValue) as any);
+function mockUpdate(returningValue: Rows = []) {
+  db.update.mockReturnValue(createChain(returningValue));
 }
 
 function mockDelete() {
-  vi.mocked(dbModule.db.delete).mockReturnValue(createChain(undefined) as any);
+  db.delete.mockReturnValue(createChain(undefined));
 }
 
 describe("issues API", () => {
@@ -343,7 +297,7 @@ describe("issues API", () => {
       expect(body.deleted).toBe(true);
 
       // delete should have been called twice (events, then issues)
-      expect(dbModule.db.delete).toHaveBeenCalledTimes(2);
+      expect(db.delete).toHaveBeenCalledTimes(2);
     });
 
     it("returns 404 for non-existent issue", async () => {

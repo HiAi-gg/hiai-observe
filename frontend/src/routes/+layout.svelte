@@ -256,7 +256,7 @@ $effect(() => {
       <div class="border-t border-[var(--border)]">
         <a
           href="{resolve('/settings')}#projects"
-          onclick={() => { projectDropdownOpen = false; }}
+          onclick={() => { projectDropdownOpen = false; mobileNavOpen = false; }}
           class="flex w-full items-center px-3 py-2 text-sm text-[var(--muted-foreground)] hover:bg-[var(--accent)]"
         >
           Manage projects
@@ -274,6 +274,7 @@ $effect(() => {
     <div>
       <a
         href={item.href}
+        onclick={() => { mobileNavOpen = false; }}
         class="flex items-center gap-3 rounded-md px-3 py-3 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-[var(--primary)] {active ? 'bg-[color-mix(in_oklch,var(--primary)_7%,transparent)] text-[var(--primary)]' : 'text-[var(--muted-foreground)] hover:bg-[var(--accent)] hover:text-[var(--foreground)]'} {!expanded ? 'justify-center' : ''}"
         title="{item.label} (g+{'key' in item ? item.key : ''})"
       >
@@ -290,6 +291,7 @@ $effect(() => {
             {const childActive = $derived(page.url.pathname === child.href)}
             <a
               href={child.href}
+              onclick={() => { mobileNavOpen = false; }}
               class="flex items-center rounded-md px-3 py-2 text-xs font-medium transition-colors {childActive ? 'bg-[color-mix(in_oklch,var(--primary)_7%,transparent)] text-[var(--primary)]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)]'}"
             >{child.label}</a>
           {/each}
@@ -338,7 +340,7 @@ $effect(() => {
       <span class="text-sm font-bold tracking-tight">HiAi Observe</span>
       {@render themeToggle()}
     </header>
-    <Sheet bind:open={mobileNavOpen} side="left" title="HiAi Observe">
+    <Sheet bind:open={mobileNavOpen} onClose={() => { projectDropdownOpen = false; }} side="left" title="HiAi Observe">
       <div class="mb-3">{@render projectSelect()}</div>
       <nav class="space-y-1" aria-label="Main">{@render navList(true)}</nav>
       {#if canSignOut}<div class="mt-3 border-t border-[var(--border)] pt-3">{@render signOutButton(true)}</div>{/if}

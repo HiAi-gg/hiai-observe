@@ -289,7 +289,7 @@ describe("getClientIp", () => {
       const req = makeRequest("/api/test", {
         forwardedFor: "203.0.113.1, 70.41.3.18, 150.172.238.178",
       });
-      const forwarded = req.headers.get("x-forwarded-for")!;
+      const forwarded = req.headers.get("x-forwarded-for") ?? "";
       const clientIp = forwarded.split(",")[0].trim();
       expect(clientIp).toBe("203.0.113.1");
     });

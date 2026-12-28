@@ -1,4 +1,4 @@
-import { and, count, desc, eq, ilike } from "drizzle-orm";
+import { and, count, desc, eq, gte, ilike } from "drizzle-orm";
 import { Elysia, t } from "elysia";
 import { testAlert } from "../alerts/dispatcher.js";
 import type {
@@ -102,10 +102,21 @@ export const alertsRoutes = new Elysia({ prefix: "/api/alerts" })
       // the Elysia schema is ever loosened. The DB column is jsonb with no
       // CHECK constraint, so this is the only place we can reject invalid
       // condition types before they reach storage.
+      if (
+        body.condition.type.startsWith("uptime_") &&
+        (!Number.isInteger(body.condition.threshold) ||
+          body.condition.threshold < 1 ||
+          body.condition.threshold > 1000)
+      ) {
+        set.status = 400;
+        return { error: "Uptime thresholds must be between 1 and 1000 checks" };
+      }
       const ALLOWED_CONDITION_TYPES = [
         "error_rate",
         "uptime_down",
+        "uptime_missing",
         "resource_threshold",
+        "trace_count",
         "trace_error",
         "token_usage",
         "ai_cost",
@@ -160,7 +171,9 @@ export const alertsRoutes = new Elysia({ prefix: "/api/alerts" })
           type: t.Union([
             t.Literal("error_rate"),
             t.Literal("uptime_down"),
+            t.Literal("uptime_missing"),
             t.Literal("resource_threshold"),
+            t.Literal("trace_count"),
             t.Literal("trace_error"),
             t.Literal("token_usage"),
             t.Literal("ai_cost"),
@@ -176,7 +189,7 @@ export const alertsRoutes = new Elysia({ prefix: "/api/alerts" })
             t.Literal("gte"),
             t.Literal("lte"),
           ]),
-          consecutiveFailures: t.Optional(t.Number()),
+          consecutiveFailures: t.Optional(t.Integer({ minimum: 1, maximum: 1000 })),
           resource: t.Optional(t.Union([t.Literal("cpu"), t.Literal("memory"), t.Literal("disk")])),
           model: t.Optional(t.String()),
           host: t.Optional(t.String()),
@@ -229,9 +242,16 @@ export const alertsRoutes = new Elysia({ prefix: "/api/alerts" })
       if (body.condition !== undefined) {
         // Validate condition structure matches the POST schema
         const cond = body.condition as AlertCondition;
-        if (!cond.type || !cond.threshold) {
+        if (!cond.type || !Number.isFinite(cond.threshold)) {
           set.status = 400;
           return { error: "Invalid condition: type and threshold are required" };
+        }
+        if (
+          cond.type.startsWith("uptime_") &&
+          (!Number.isInteger(cond.threshold) || cond.threshold < 1 || cond.threshold > 1000)
+        ) {
+          set.status = 400;
+          return { error: "Uptime thresholds must be between 1 and 1000 checks" };
         }
         updateData.condition = cond;
       }
@@ -262,7 +282,9 @@ export const alertsRoutes = new Elysia({ prefix: "/api/alerts" })
             type: t.Union([
               t.Literal("error_rate"),
               t.Literal("uptime_down"),
+              t.Literal("uptime_missing"),
               t.Literal("resource_threshold"),
+              t.Literal("trace_count"),
               t.Literal("trace_error"),
               t.Literal("token_usage"),
               t.Literal("ai_cost"),
@@ -280,7 +302,7 @@ export const alertsRoutes = new Elysia({ prefix: "/api/alerts" })
               ]),
             ),
             duration: t.Optional(t.Number()),
-            consecutiveFailures: t.Optional(t.Number()),
+            consecutiveFailures: t.Optional(t.Integer({ minimum: 1, maximum: 1000 })),
             resource: t.Optional(
               t.Union([t.Literal("cpu"), t.Literal("memory"), t.Literal("disk")]),
             ),
@@ -390,6 +412,14 @@ export const alertsRoutes = new Elysia({ prefix: "/api/alerts" })
       const lim = parseLimit(limit);
       const off = parseOffset(offset);
       const conditions = [];
+      if (query.from) {
+        const start = new Date(query.from);
+        if (!Number.isFinite(start.getTime())) {
+          set.status = 400;
+          return { error: "Invalid start date" };
+        }
+        conditions.push(gte(alertHistory.triggeredAt, start));
+      }
       if (alertId) conditions.push(eq(alertHistory.alertId, alertId));
       if (scope.projectId) conditions.push(eq(alerts.projectId, scope.projectId));
       const where = conditions.length > 0 ? and(...conditions) : undefined;
@@ -436,6 +466,9 @@ export const alertsRoutes = new Elysia({ prefix: "/api/alerts" })
     {
       query: t.Object({
         alertId: t.Optional(t.String()),
+        from: t.Optional(t.String()),
+        projectId: t.Optional(t.String()),
+        tenantId: t.Optional(t.String()),
         limit: t.Optional(t.String()),
         offset: t.Optional(t.String()),
       }),
@@ -443,11 +476,8 @@ export const alertsRoutes = new Elysia({ prefix: "/api/alerts" })
   )
 
   // ── Test all active alerts ─────────────────────────────────────────────
-  .post("/test-all", async ({ request, set }) => {
-    const scope = await applyScope({
-      request,
-      set,
-    });
+  .post("/test-all", async ({ request, set, query }) => {
+    const scope = await applyScope({ query, request, set });
     if (!isScope(scope)) return scope;
 
     try {

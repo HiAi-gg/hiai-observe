@@ -24,3 +24,20 @@ test("the default recipient is an email field, readable while typing", () => {
     to: "oncall@example.com",
   });
 });
+
+test("untouched credentials are omitted, replacements are sent and mask text is rejected", () => {
+  const fields = [
+    { key: "botToken", required: true },
+    { key: "chatId", required: true },
+  ];
+  const saved = { botToken: "1234••••5678" };
+  const data = new FormData();
+  data.set("botToken", "");
+  data.set("chatId", "2");
+  expect(notificationFields(fields, data, saved)).toEqual({ chatId: "2" });
+  expect(() => notificationFields(fields, data)).toThrow();
+  data.set("botToken", saved.botToken);
+  expect(() => notificationFields(fields, data, saved)).toThrow();
+  data.set("botToken", "replacement");
+  expect(notificationFields(fields, data, saved)).toEqual({ chatId: "2", botToken: "replacement" });
+});

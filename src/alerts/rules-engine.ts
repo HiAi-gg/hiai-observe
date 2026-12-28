@@ -18,7 +18,9 @@ import { events, maintenanceWindows, traces } from "../store/schema.js";
 export type AlertConditionType =
   | "error_rate"
   | "uptime_down"
+  | "uptime_missing"
   | "resource_threshold"
+  | "trace_count"
   | "trace_error"
   | "token_usage"
   | "ai_cost"
@@ -33,7 +35,9 @@ export const AlertConditionSchema = z.object({
   type: z.enum([
     "error_rate",
     "uptime_down",
+    "uptime_missing",
     "resource_threshold",
+    "trace_count",
     "trace_error",
     "token_usage",
     "ai_cost",
@@ -43,7 +47,7 @@ export const AlertConditionSchema = z.object({
   threshold: z.number(),
   duration: z.number().optional(),
   operator: z.enum(["gt", "lt", "eq", "gte", "lte"]),
-  consecutiveFailures: z.number().optional(),
+  consecutiveFailures: z.number().int().min(1).max(1000).optional(),
   resource: z.enum(["cpu", "memory", "disk"]).optional(),
   model: z.string().optional(),
   host: z.string().optional(),
@@ -90,6 +94,8 @@ export interface AlertEvaluationResult {
   currentValue: number;
   threshold: number;
   message: string;
+  monitorId?: string;
+  recovered?: boolean;
 }
 
 // ─── Comparison Helpers ────────────────────────────────────────────────────────
@@ -135,61 +141,75 @@ async function evaluateErrorRate(
   };
 }
 
-async function evaluateUptimeDown(
-  condition: AlertCondition,
-  projectId: string,
-): Promise<AlertEvaluationResult> {
-  const consecutiveFailures = condition.consecutiveFailures ?? 3;
-
-  // Get monitors for this project — we need the uptime_monitors table
-  // Query recent checks grouped by monitor, check for consecutive failures
-  const recentChecks = await db.execute(
-    sql`SELECT uc.monitor_id, uc.status_code, uc.success
-        FROM uptime_checks uc
-        JOIN uptime_monitors um ON uc.monitor_id = um.id
-        WHERE um.project_id = ${projectId}
-        ORDER BY uc.checked_at DESC
-        LIMIT ${consecutiveFailures * 10}`,
-  );
-
-  // Group by monitor and count consecutive failures
-  const monitorChecks = new Map<string, Array<{ status_code: number | null; success: boolean }>>();
-  const checkRows = castDbRows<{
-    monitor_id: string;
-    status_code: number | null;
-    success: boolean;
-  }>(recentChecks);
-  for (const check of checkRows) {
-    const checks = monitorChecks.get(check.monitor_id) ?? [];
-    checks.push({ status_code: check.status_code, success: check.success });
-    monitorChecks.set(check.monitor_id, checks);
+// Limit the indexed scan per monitor. The extra row distinguishes > and = from >=.
+export async function uptimeResults(rule: AlertRule): Promise<AlertEvaluationResult[]> {
+  const { condition, projectId } = rule;
+  const threshold =
+    condition.consecutiveFailures ?? (condition.threshold > 0 ? Math.ceil(condition.threshold) : 3);
+  if (condition.type === "uptime_missing") {
+    const rows = await db.execute(sql`
+      SELECT m.id, m.name, floor(extract(epoch from (now() - coalesce(c.checked_at,m.created_at))) / greatest(m.interval_seconds,1))::int AS missed,
+        (SELECT h.context->>'status' FROM alert_history h WHERE h.alert_id = ${rule.id}
+          AND h.context->>'monitorId'=m.id::text ORDER BY h.triggered_at DESC LIMIT 1) AS previous
+      FROM uptime_monitors m LEFT JOIN LATERAL
+        (SELECT checked_at FROM uptime_checks WHERE monitor_id=m.id ORDER BY checked_at DESC LIMIT 1) c ON true
+      WHERE m.active AND m.project_id=${projectId}`);
+    return castDbRows<{ id: string; name: string; missed: number; previous: string | null }>(
+      rows,
+    ).map((row) => {
+      const stale = compare(row.missed, condition.operator, threshold);
+      const recovered = !stale && row.previous === "down";
+      return {
+        triggered: stale || recovered,
+        recovered,
+        monitorId: row.id,
+        currentValue: row.missed,
+        threshold,
+        message: recovered
+          ? `Checks resumed for "${row.name}"`
+          : `No checks for "${row.name}" for ${row.missed} intervals`,
+      };
+    });
   }
-
-  let worstConsecutive = 0;
-  for (const [, checks] of monitorChecks) {
-    let consecutive = 0;
-    for (const check of checks) {
-      // Detect failure: either bad status code, or (for DNS/Ping) success === false
-      const isFailure =
-        (check.status_code !== null && (check.status_code < 200 || check.status_code >= 400)) ||
-        (check.status_code === null && !check.success);
-      if (isFailure) {
-        consecutive++;
-        worstConsecutive = Math.max(worstConsecutive, consecutive);
-      } else {
-        break;
-      }
-    }
+  const recent = await db.execute(sql`
+    SELECT m.id, m.name, c.success, c.checked_at,
+      (SELECT h.context->>'status' FROM alert_history h
+       WHERE h.alert_id = ${rule.id} AND h.context->>'monitorId' = m.id::text
+       ORDER BY h.triggered_at DESC LIMIT 1) AS previous
+    FROM uptime_monitors m
+    CROSS JOIN LATERAL (
+      SELECT success, checked_at, id FROM uptime_checks
+      WHERE monitor_id = m.id ORDER BY checked_at DESC, id DESC
+      LIMIT ${Math.min(1001, threshold + 1)}
+    ) c
+    WHERE m.project_id = ${projectId} AND m.active
+    ORDER BY m.id, c.checked_at DESC, c.id DESC`);
+  type Sample = { id: string; name: string; success: boolean; previous: string | null };
+  const groups = new Map<string, Sample[]>();
+  for (const row of castDbRows<Sample>(recent)) {
+    const group = groups.get(row.id) ?? [];
+    group.push(row);
+    groups.set(row.id, group);
   }
-
-  const triggered = compare(worstConsecutive, condition.operator, consecutiveFailures);
-
-  return {
-    triggered,
-    currentValue: worstConsecutive,
-    threshold: consecutiveFailures,
-    message: `Consecutive failures: ${worstConsecutive} (threshold: ${condition.operator} ${consecutiveFailures})`,
-  };
+  const results: AlertEvaluationResult[] = [];
+  for (const [monitorId, samples] of groups) {
+    const first = samples[0];
+    if (!first) continue;
+    const good = samples.findIndex((s) => s.success);
+    const failures = good < 0 ? samples.length : good;
+    const recovered = first.success && first.previous === "down";
+    results.push({
+      monitorId,
+      recovered,
+      triggered: recovered || compare(failures, condition.operator, threshold),
+      currentValue: failures,
+      threshold,
+      message: recovered
+        ? `Monitor "${first.name}" recovered`
+        : `Monitor "${first.name}": ${failures} consecutive failures (threshold: ${condition.operator} ${threshold})`,
+    });
+  }
+  return results;
 }
 
 async function evaluateResourceThreshold(
@@ -209,7 +229,7 @@ async function evaluateResourceThreshold(
   };
 }
 
-async function evaluateTraceError(
+async function evaluateTraceCount(
   condition: AlertCondition,
   projectId: string,
 ): Promise<AlertEvaluationResult> {
@@ -221,7 +241,7 @@ async function evaluateTraceError(
     .where(
       and(
         eq(traces.projectId, projectId),
-        eq(traces.status, "error"),
+        condition.type === "trace_error" ? eq(traces.status, "error") : undefined,
         gte(traces.startTime, windowStart),
       ),
     );
@@ -233,7 +253,7 @@ async function evaluateTraceError(
     triggered,
     currentValue: errorCount,
     threshold: condition.threshold,
-    message: `Trace errors in window: ${errorCount} (threshold: ${condition.operator} ${condition.threshold})`,
+    message: `${condition.type === "trace_error" ? "Trace errors" : "Spans"} in window: ${errorCount} (threshold: ${condition.operator} ${condition.threshold})`,
   };
 }
 
@@ -344,9 +364,7 @@ export async function isInMaintenanceWindow(
     return monitorIds.some((id) => suppressedIds.has(id));
   }
 
-  // No specific monitors to check, but windows exist with specific monitor IDs
-  // Since we don't know which monitors this alert covers, be conservative: suppress
-  return true;
+  return false;
 }
 
 // ─── Main Evaluation ──────────────────────────────────────────────────────────
@@ -363,25 +381,33 @@ export async function checkCondition(
   switch (condition.type) {
     case "error_rate":
       return evaluateErrorRate(condition, projectId);
+    case "uptime_missing":
     case "uptime_down":
-      return evaluateUptimeDown(condition, projectId);
+      return (
+        (await uptimeResults(rule)).sort(
+          (a, b) => Number(b.triggered) - Number(a.triggered) || b.currentValue - a.currentValue,
+        )[0] ?? {
+          triggered: false,
+          currentValue: 0,
+          threshold: condition.consecutiveFailures ?? 3,
+          message: "No active checks",
+        }
+      );
     case "resource_threshold":
       return evaluateResourceThreshold(condition, projectId, resourceValues);
+    case "trace_count":
     case "trace_error":
-      return evaluateTraceError(condition, projectId);
+      return evaluateTraceCount(condition, projectId);
     case "token_usage":
     case "ai_cost":
       return evaluateAiUsage(condition, projectId);
     case "recovery":
-      // Recovery is dispatched manually from the uptime worker
-      // (src/monitoring/uptime-worker.ts) when a monitor transitions from
-      // down → up. It must never trigger from a periodic evaluation cycle,
-      // so return a non-triggered result here as a safety net.
+      // Uptime recovery is paired with the original rule and monitor.
       return {
         triggered: false,
         currentValue: 0,
         threshold: 0,
-        message: "Recovery is dispatched manually from the uptime worker",
+        message: "Recovery is paired with an uptime rule",
       };
     case "cert_expiry":
       return evaluateCertExpiry(condition, projectId);
@@ -449,8 +475,25 @@ export async function evaluateRules(
       channels: channelsResult.data,
       isActive: rule.isActive,
       cooldownSeconds: rule.cooldownSeconds,
+      escalationMinutes: rule.escalationMinutes ?? undefined,
       createdAt: rule.createdAt,
     };
+
+    if (
+      alertRule.condition.type === "uptime_down" ||
+      alertRule.condition.type === "uptime_missing"
+    ) {
+      for (const result of await uptimeResults(alertRule)) {
+        if (
+          result.triggered &&
+          result.monitorId &&
+          !(await isInMaintenanceWindow(projectId, [result.monitorId]))
+        ) {
+          triggered.push({ rule: alertRule, result });
+        }
+      }
+      continue;
+    }
 
     // Inject resource values if available
     if (alertRule.condition.type === "resource_threshold" && resourceValues) {

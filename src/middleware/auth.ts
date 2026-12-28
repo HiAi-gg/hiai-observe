@@ -33,6 +33,7 @@ const MCP_PATH = "/api/mcp";
 export const PUBLIC_EXACT = new Set([
   "/",
   "/api/health",
+  "/api/ready",
   "/health",
   "/metrics",
   "/api/openapi.json",

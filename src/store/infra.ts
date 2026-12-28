@@ -242,12 +242,12 @@ export async function getLatestGpuStats(hosts: HostSelection = {}) {
     .orderBy(desc(gpuStats.collectedAt))
     .limit(1);
 
-  if (latest.length === 0) return [];
+  if (!latest[0]) return [];
 
   // Use >= (not =) on the timestamp: Postgres stores microseconds but the JS
   // Date we read back is truncated to milliseconds, so an equality match would
   // miss the row. >= returns the latest collection batch (all GPUs share it).
-  const latestTime = latest[0]!.collectedAt;
+  const latestTime = latest[0].collectedAt;
 
   return db
     .select()

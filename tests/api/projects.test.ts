@@ -13,48 +13,26 @@
 
 import { Elysia } from "elysia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createChain, type Rows, withTransaction } from "./query-mock.js";
 
 // ── Constants ────────────────────────────────────────────────────────
 const PROJECT_ID = "660e8400-e29b-41d4-a716-446655440001";
 const NONEXISTENT_ID = "770e8400-e29b-41d4-a716-446655440000";
 
-// ── Drizzle chain helper ─────────────────────────────────────────────
-function makeChain(result: any): any {
-  const chain: any = {};
-  for (const m of [
-    "from",
-    "where",
-    "orderBy",
-    "limit",
-    "offset",
-    "returning",
-    "set",
-    "values",
-    "delete",
-  ]) {
-    chain[m] = vi.fn(() => chain);
-  }
-  chain.then = (resolve: Function, reject?: Function) =>
-    Promise.resolve(result).then(resolve, reject ?? ((v) => v as never));
-  return chain;
-}
-
 // ── Queue-based mock for parallel queries ────────────────────────────
-let queue: any[][] = [];
-const enqueue = (...results: any[][]) => queue.push(...results);
+let queue: Rows[] = [];
+const enqueue = (...results: Rows[]) => queue.push(...results);
 
-const dbMock: any = {
+const dbMock = withTransaction({
   select: vi.fn(() => {
     const next = queue.shift() ?? [];
-    return makeChain(next);
+    return createChain(next);
   }),
-  selectDistinctOn: vi.fn(() => makeChain([])),
-  insert: vi.fn(() => makeChain([])),
-  update: vi.fn(() => makeChain([])),
-  delete: vi.fn(() => makeChain(undefined)),
-  // tx === dbMock so cascade deletes inside the transaction reuse the mocks
-  transaction: vi.fn((fn: any) => fn(dbMock)),
-};
+  selectDistinctOn: vi.fn(() => createChain<Rows>([])),
+  insert: vi.fn(() => createChain<Rows>([])),
+  update: vi.fn(() => createChain<Rows>([])),
+  delete: vi.fn(() => createChain(undefined)),
+});
 
 vi.mock("../../src/store/db.js", () => ({ db: dbMock }));
 
@@ -76,7 +54,8 @@ vi.mock("../../src/lib/admin-auth.js", () => ({
 }));
 
 vi.mock("../../src/lib/auth.js", async () => {
-  const actual = await vi.importActual<any>("../../src/lib/auth.js");
+  const actual =
+    await vi.importActual<typeof import("../../src/lib/auth.js")>("../../src/lib/auth.js");
   return {
     ...actual,
     resolveApiKey: vi.fn(() => null),
@@ -90,8 +69,8 @@ vi.mock("../../src/lib/auth.js", async () => {
 
 // ── Drizzle operators used by projects.ts ───────────────────────────
 vi.mock("drizzle-orm", () => ({
-  eq: vi.fn((col: any, val: any) => ({ col, val, op: "eq" })),
-  inArray: vi.fn((col: any, vals: any[]) => ({ col, vals, op: "inArray" })),
+  eq: vi.fn((col: unknown, val: unknown) => ({ col, val, op: "eq" })),
+  inArray: vi.fn((col: unknown, vals: unknown[]) => ({ col, vals, op: "inArray" })),
 }));
 
 // ── crypto.randomUUID — deterministic so generated API keys are stable
@@ -100,7 +79,7 @@ vi.mock("drizzle-orm", () => ({
 // ──────────────────────────────────────────────────────────────────────
 let uuidCounter = 0;
 vi.mock("node:crypto", async () => {
-  const actual = await vi.importActual<any>("node:crypto");
+  const actual = await vi.importActual<typeof import("node:crypto")>("node:crypto");
   return {
     ...actual,
     randomUUID: vi.fn(() => {
@@ -126,7 +105,9 @@ vi.mock("../../src/lib/logger.js", () => ({
 // auth middleware — use the real authGuard (which falls through to 401 via
 // the mocked resolveApiKey)
 vi.mock("../../src/middleware/auth.js", async () => {
-  const actual = await vi.importActual<any>("../../src/middleware/auth.js");
+  const actual = await vi.importActual<typeof import("../../src/middleware/auth.js")>(
+    "../../src/middleware/auth.js",
+  );
   return actual;
 });
 
@@ -218,7 +199,7 @@ describe("GET /api/projects/", () => {
 describe("POST /api/projects/", () => {
   it("creates a project with valid name and returns 201 with new apiKey", async () => {
     dbMock.insert.mockReturnValueOnce(
-      makeChain([
+      createChain([
         {
           id: PROJECT_ID,
           name: "My Project",
@@ -249,7 +230,7 @@ describe("POST /api/projects/", () => {
 
   it("auto-derives a lowercase, dash-separated slug from the name", async () => {
     dbMock.insert.mockReturnValueOnce(
-      makeChain([
+      createChain([
         {
           id: PROJECT_ID,
           name: "Hello, World! 2026",
@@ -294,7 +275,7 @@ describe("DELETE /api/projects/:id", () => {
     enqueue([{ id: PROJECT_ID }]);
     // Inside transaction: inner selects for alerts + monitors return []
     enqueue([], []);
-    dbMock.delete.mockReturnValue(makeChain(undefined));
+    dbMock.delete.mockReturnValue(createChain(undefined));
 
     const res = await projectsRoutes.handle(
       new Request(`http://localhost/api/projects/${PROJECT_ID}`, {
@@ -333,7 +314,7 @@ describe("DELETE /api/projects/:id", () => {
 describe("POST /api/projects/:id/rotate-key", () => {
   it("rotates the API key and returns the new plaintext key once", async () => {
     dbMock.update.mockReturnValueOnce(
-      makeChain([
+      createChain([
         {
           id: PROJECT_ID,
           keyPrefix: "ho_00000003",
@@ -358,7 +339,7 @@ describe("POST /api/projects/:id/rotate-key", () => {
   });
 
   it("returns 404 for missing project on rotate-key", async () => {
-    dbMock.update.mockReturnValueOnce(makeChain([]));
+    dbMock.update.mockReturnValueOnce(createChain<Rows>([]));
 
     const res = await projectsRoutes.handle(
       new Request(`http://localhost/api/projects/${NONEXISTENT_ID}/rotate-key`, {
@@ -378,7 +359,7 @@ describe("PUT /api/projects/:id/rate-limit", () => {
   it("updates rate limit and returns the patched project", async () => {
     enqueue([{ id: PROJECT_ID }]); // existence check
     dbMock.update.mockReturnValueOnce(
-      makeChain([
+      createChain([
         {
           id: PROJECT_ID,
           name: "Acme",

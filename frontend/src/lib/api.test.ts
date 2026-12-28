@@ -79,6 +79,12 @@ function errorResponse(status: number, statusText: string, body?: unknown) {
   } as Response;
 }
 
+function firstCall<T>(calls: T[]): T {
+  const request = calls[0];
+  if (!request) throw new Error("Expected an API request");
+  return request;
+}
+
 describe("API client", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -97,7 +103,7 @@ describe("API client", () => {
 
       await getDashboard();
 
-      const [, init] = fetchSpy.mock.calls[0]!;
+      const [, init] = firstCall(fetchSpy.mock.calls);
       const headers = init?.headers as Headers;
       expect(headers.get("Authorization")).toBe("Bearer test-key-123");
     });
@@ -108,7 +114,7 @@ describe("API client", () => {
 
       await getDashboard();
 
-      const [, init] = fetchSpy.mock.calls[0]!;
+      const [, init] = firstCall(fetchSpy.mock.calls);
       const headers = init?.headers as Headers;
       expect(headers.get("Authorization")).toBeNull();
     });
@@ -118,7 +124,7 @@ describe("API client", () => {
 
       await updateIssue("1", { status: "resolved" });
 
-      const [, init] = fetchSpy.mock.calls[0]!;
+      const [, init] = firstCall(fetchSpy.mock.calls);
       const headers = init?.headers as Headers;
       expect(headers.get("Content-Type")).toBe("application/json");
     });
@@ -201,7 +207,7 @@ describe("API client", () => {
 
       await getDashboard();
 
-      const url = fetchSpy.mock.calls[0]![0] as string;
+      const url = firstCall(fetchSpy.mock.calls)[0] as string;
       expect(url).toContain("projectId=proj-abc");
     });
 
@@ -211,7 +217,7 @@ describe("API client", () => {
 
       await getDashboard();
 
-      const url = fetchSpy.mock.calls[0]![0] as string;
+      const url = firstCall(fetchSpy.mock.calls)[0] as string;
       expect(url).not.toContain("projectId");
     });
 
@@ -222,7 +228,7 @@ describe("API client", () => {
 
       await getIssues({ status: "unresolved", search: "TypeError", limit: 25, offset: 50 });
 
-      const url = fetchSpy.mock.calls[0]![0] as string;
+      const url = firstCall(fetchSpy.mock.calls)[0] as string;
       expect(url).toContain("status=unresolved");
       expect(url).toContain("search=TypeError");
       expect(url).toContain("limit=25");
@@ -236,7 +242,7 @@ describe("API client", () => {
 
       await getLogs({ container: "nginx", level: "error", limit: 100 });
 
-      const url = fetchSpy.mock.calls[0]![0] as string;
+      const url = firstCall(fetchSpy.mock.calls)[0] as string;
       expect(url).toContain("container=nginx");
       expect(url).toContain("level=error");
       expect(url).toContain("limit=100");
@@ -249,7 +255,7 @@ describe("API client", () => {
 
       await getIssues({ status: "resolved" });
 
-      const url = fetchSpy.mock.calls[0]![0] as string;
+      const url = firstCall(fetchSpy.mock.calls)[0] as string;
       expect(url).toContain("status=resolved");
       expect(url).not.toContain("search=");
       expect(url).not.toContain("environment=");
@@ -263,7 +269,7 @@ describe("API client", () => {
 
       await getTraces({ workflow: "my-workflow", agent: "coder", limit: 10 });
 
-      const url = fetchSpy.mock.calls[0]![0] as string;
+      const url = firstCall(fetchSpy.mock.calls)[0] as string;
       expect(url).toContain("workflowName=my-workflow");
       expect(url).toContain("agentName=coder");
       expect(url).toContain("limit=10");
@@ -281,8 +287,8 @@ describe("API client", () => {
       const result = await getDashboard();
 
       expect(fetchSpy).toHaveBeenCalledTimes(1);
-      expect(fetchSpy.mock.calls[0]![0]).toBe("/api/dashboard");
-      expect(String(fetchSpy.mock.calls[0]![0])).not.toMatch(/:\d+\./);
+      expect(firstCall(fetchSpy.mock.calls)[0]).toBe("/api/dashboard");
+      expect(String(firstCall(fetchSpy.mock.calls)[0])).not.toMatch(/:\d+\./);
       expect(result).toEqual(data);
     });
   });
@@ -307,7 +313,7 @@ describe("API client", () => {
 
       const result = await getIssue("123");
 
-      expect(fetchSpy.mock.calls[0]![0]).toContain("/api/issues/123");
+      expect(firstCall(fetchSpy.mock.calls)[0]).toContain("/api/issues/123");
       expect(result).toEqual(data);
     });
   });
@@ -319,7 +325,7 @@ describe("API client", () => {
 
       await updateIssue("1", { status: "resolved" });
 
-      const [, init] = fetchSpy.mock.calls[0]!;
+      const [, init] = firstCall(fetchSpy.mock.calls);
       expect(init?.method).toBe("PATCH");
       expect(init?.body).toBe(JSON.stringify({ status: "resolved" }));
     });
@@ -332,7 +338,7 @@ describe("API client", () => {
 
       await getEvents({ issueId: "i1", limit: "50" });
 
-      const url = fetchSpy.mock.calls[0]![0] as string;
+      const url = firstCall(fetchSpy.mock.calls)[0] as string;
       expect(url).toContain("issueId=i1");
       expect(url).toContain("limit=50");
     });
@@ -356,7 +362,7 @@ describe("API client", () => {
 
       await getMonitors();
 
-      const url = fetchSpy.mock.calls[0]![0] as string;
+      const url = firstCall(fetchSpy.mock.calls)[0] as string;
       expect(url).toContain("project_id=proj-1");
     });
   });
@@ -368,7 +374,7 @@ describe("API client", () => {
 
       const result = await getContainerStats();
 
-      expect(fetchSpy.mock.calls[0]![0]).toContain("/api/infrastructure/containers");
+      expect(firstCall(fetchSpy.mock.calls)[0]).toContain("/api/infrastructure/containers");
       expect(result).toEqual(data);
     });
   });
@@ -380,7 +386,7 @@ describe("API client", () => {
 
       const result = await getHostStats();
 
-      expect(fetchSpy.mock.calls[0]![0]).toContain("/api/infrastructure/host");
+      expect(firstCall(fetchSpy.mock.calls)[0]).toContain("/api/infrastructure/host");
       expect(result).toEqual(data);
     });
   });
@@ -399,7 +405,7 @@ describe("API client", () => {
         offset: 10,
       });
 
-      const url = fetchSpy.mock.calls[0]![0] as string;
+      const url = firstCall(fetchSpy.mock.calls)[0] as string;
       expect(url).toContain("container=app");
       expect(url).toContain("level=warn");
       expect(url).toContain("search=timeout");
@@ -416,7 +422,7 @@ describe("API client", () => {
 
       const result = await getLogStats();
 
-      expect(fetchSpy.mock.calls[0]![0]).toContain("/api/logs/stats");
+      expect(firstCall(fetchSpy.mock.calls)[0]).toContain("/api/logs/stats");
       expect(result).toEqual(data);
     });
   });
@@ -428,7 +434,7 @@ describe("API client", () => {
 
       await getLogVolume({ interval: "1h", containerId: "c1" });
 
-      const url = fetchSpy.mock.calls[0]![0] as string;
+      const url = firstCall(fetchSpy.mock.calls)[0] as string;
       expect(url).toContain("interval=1h");
       expect(url).toContain("containerId=c1");
     });
@@ -441,7 +447,7 @@ describe("API client", () => {
 
       await getSavedSearches("proj-1");
 
-      const url = fetchSpy.mock.calls[0]![0] as string;
+      const url = firstCall(fetchSpy.mock.calls)[0] as string;
       expect(url).toContain("/api/saved-searches");
       expect(url).toContain("projectId=proj-1");
     });
@@ -452,7 +458,7 @@ describe("API client", () => {
 
       await createSavedSearch({ name: "test", query: "error" });
 
-      const [, init] = fetchSpy.mock.calls[0]!;
+      const [, init] = firstCall(fetchSpy.mock.calls);
       expect(init?.method).toBe("POST");
       expect(init?.body).toBe(JSON.stringify({ name: "test", query: "error" }));
     });
@@ -463,9 +469,9 @@ describe("API client", () => {
 
       await deleteSavedSearch("1");
 
-      const [, init] = fetchSpy.mock.calls[0]!;
+      const [, init] = firstCall(fetchSpy.mock.calls);
       expect(init?.method).toBe("DELETE");
-      expect(fetchSpy.mock.calls[0]![0]).toContain("/api/saved-searches/1");
+      expect(firstCall(fetchSpy.mock.calls)[0]).toContain("/api/saved-searches/1");
     });
   });
 
@@ -506,7 +512,7 @@ describe("API client", () => {
       const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(mockResponse(data));
 
       const result = await getTrace("trace-a", "selected");
-      expect(fetchSpy.mock.calls[0]![0]).toContain("/api/traces/trace-a?projectId=selected");
+      expect(firstCall(fetchSpy.mock.calls)[0]).toContain("/api/traces/trace-a?projectId=selected");
       expect(result).toMatchObject({
         id: "database-span",
         trace_id: "trace-a",
@@ -549,9 +555,20 @@ describe("API client", () => {
 
       await getAlerts();
 
-      const url = fetchSpy.mock.calls[0]![0] as string;
+      const url = firstCall(fetchSpy.mock.calls)[0] as string;
       expect(url).toContain("/api/alerts");
       expect(url).toContain("projectId=p1");
+    });
+
+    it("keeps the original project for every page of alert rules", async () => {
+      const fetchSpy = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(mockResponse({ items: [{ id: "a1" }], total: 2 }))
+        .mockResolvedValueOnce(mockResponse({ items: [{ id: "a2" }], total: 2 }));
+      const rules = getAlerts("p2");
+      currentProject.current = "p3";
+      expect((await rules).alerts).toHaveLength(2);
+      expect(fetchSpy.mock.calls[1]?.[0]).toBe("/api/alerts?projectId=p2&offset=1");
     });
 
     it("createAlert sends POST", async () => {
@@ -573,7 +590,7 @@ describe("API client", () => {
 
       await createAlert(alertData);
 
-      const [, init] = fetchSpy.mock.calls[0]!;
+      const [, init] = firstCall(fetchSpy.mock.calls);
       expect(init?.method).toBe("POST");
     });
 
@@ -582,9 +599,9 @@ describe("API client", () => {
 
       await deleteAlert("a1");
 
-      const [, init] = fetchSpy.mock.calls[0]!;
+      const [, init] = firstCall(fetchSpy.mock.calls);
       expect(init?.method).toBe("DELETE");
-      expect(fetchSpy.mock.calls[0]![0]).toContain("/api/alerts/a1");
+      expect(firstCall(fetchSpy.mock.calls)[0]).toContain("/api/alerts/a1");
     });
 
     it("testAlert sends POST to test endpoint", async () => {
@@ -593,9 +610,9 @@ describe("API client", () => {
 
       await testAlert("a1");
 
-      const [, init] = fetchSpy.mock.calls[0]!;
+      const [, init] = firstCall(fetchSpy.mock.calls);
       expect(init?.method).toBe("POST");
-      expect(fetchSpy.mock.calls[0]![0]).toContain("/api/alerts/a1/test");
+      expect(firstCall(fetchSpy.mock.calls)[0]).toContain("/api/alerts/a1/test");
     });
 
     it("testAllAlerts sends POST to test-all endpoint", async () => {
@@ -604,9 +621,9 @@ describe("API client", () => {
 
       await testAllAlerts();
 
-      const [, init] = fetchSpy.mock.calls[0]!;
+      const [, init] = firstCall(fetchSpy.mock.calls);
       expect(init?.method).toBe("POST");
-      expect(fetchSpy.mock.calls[0]![0]).toContain("/api/alerts/test-all");
+      expect(firstCall(fetchSpy.mock.calls)[0]).toContain("/api/alerts/test-all");
     });
 
     it("getNotificationChannels fetches /api/alerts/channels", async () => {
@@ -615,7 +632,21 @@ describe("API client", () => {
 
       await getNotificationChannels();
 
-      expect(fetchSpy.mock.calls[0]![0]).toContain("/api/alerts/channels");
+      expect(firstCall(fetchSpy.mock.calls)[0]).toContain("/api/alerts/channels");
+    });
+
+    it("requests only the selected project's rules, history and test run", async () => {
+      currentProject.current = "";
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(mockResponse({ items: [] }));
+      await getAlerts("p2");
+      await getAlertHistory({ projectId: "p2", from: "2026-01-03T12:00:00Z" });
+      currentProject.current = "p2";
+      await testAllAlerts();
+      expect(fetchSpy.mock.calls.map(([url]) => String(url))).toEqual([
+        "/api/alerts?projectId=p2",
+        "/api/alerts/history?projectId=p2&from=2026-01-03T12%3A00%3A00Z",
+        "/api/alerts/test-all?projectId=p2",
+      ]);
     });
 
     it("getAlertHistory fetches /api/alerts/history with params", async () => {
@@ -625,7 +656,7 @@ describe("API client", () => {
 
       await getAlertHistory({ alertId: "a1", limit: 20 });
 
-      const url = fetchSpy.mock.calls[0]![0] as string;
+      const url = firstCall(fetchSpy.mock.calls)[0] as string;
       expect(url).toContain("/api/alerts/history");
       expect(url).toContain("alertId=a1");
       expect(url).toContain("limit=20");
@@ -640,7 +671,7 @@ describe("API client", () => {
 
       await getProjects();
 
-      expect(fetchSpy.mock.calls[0]![0]).toContain("/api/projects");
+      expect(firstCall(fetchSpy.mock.calls)[0]).toContain("/api/projects");
     });
 
     it("createProject sends POST with name", async () => {
@@ -649,7 +680,7 @@ describe("API client", () => {
 
       await createProject("Test");
 
-      const [, init] = fetchSpy.mock.calls[0]!;
+      const [, init] = firstCall(fetchSpy.mock.calls);
       expect(init?.method).toBe("POST");
       expect(init?.body).toBe(JSON.stringify({ name: "Test" }));
     });
@@ -659,9 +690,9 @@ describe("API client", () => {
 
       await deleteProject("p1");
 
-      const [, init] = fetchSpy.mock.calls[0]!;
+      const [, init] = firstCall(fetchSpy.mock.calls);
       expect(init?.method).toBe("DELETE");
-      expect(fetchSpy.mock.calls[0]![0]).toContain("/api/projects/p1");
+      expect(firstCall(fetchSpy.mock.calls)[0]).toContain("/api/projects/p1");
     });
 
     it("rotateApiKey sends POST", async () => {
@@ -670,9 +701,9 @@ describe("API client", () => {
 
       await rotateApiKey("p1");
 
-      const [, init] = fetchSpy.mock.calls[0]!;
+      const [, init] = firstCall(fetchSpy.mock.calls);
       expect(init?.method).toBe("POST");
-      expect(fetchSpy.mock.calls[0]![0]).toContain("/api/projects/p1/rotate-key");
+      expect(firstCall(fetchSpy.mock.calls)[0]).toContain("/api/projects/p1/rotate-key");
     });
   });
 
@@ -683,7 +714,7 @@ describe("API client", () => {
 
       await getReleases({ projectId: "p1", environment: "production", limit: 10 });
 
-      const url = fetchSpy.mock.calls[0]![0] as string;
+      const url = firstCall(fetchSpy.mock.calls)[0] as string;
       expect(url).toContain("/api/releases");
       expect(url).toContain("projectId=p1");
       expect(url).toContain("environment=production");
@@ -696,7 +727,7 @@ describe("API client", () => {
 
       await createRelease({ projectId: "p1", version: "1.0.0" });
 
-      const [, init] = fetchSpy.mock.calls[0]!;
+      const [, init] = firstCall(fetchSpy.mock.calls);
       expect(init?.method).toBe("POST");
     });
 
@@ -706,7 +737,7 @@ describe("API client", () => {
 
       await getReleaseHealth("r1");
 
-      expect(fetchSpy.mock.calls[0]![0]).toContain("/api/releases/r1/health");
+      expect(firstCall(fetchSpy.mock.calls)[0]).toContain("/api/releases/r1/health");
     });
 
     it("deleteRelease sends DELETE", async () => {
@@ -714,7 +745,7 @@ describe("API client", () => {
 
       await deleteRelease("r1");
 
-      const [, init] = fetchSpy.mock.calls[0]!;
+      const [, init] = firstCall(fetchSpy.mock.calls);
       expect(init?.method).toBe("DELETE");
     });
   });
@@ -726,7 +757,7 @@ describe("API client", () => {
 
       await getTeamMembers({ projectId: "p1", limit: 50 });
 
-      const url = fetchSpy.mock.calls[0]![0] as string;
+      const url = firstCall(fetchSpy.mock.calls)[0] as string;
       expect(url).toContain("/api/team");
       expect(url).toContain("projectId=p1");
       expect(url).toContain("limit=50");
@@ -738,7 +769,7 @@ describe("API client", () => {
 
       await createTeamMember({ projectId: "p1", name: "Alice", email: "a@b.com" });
 
-      const [, init] = fetchSpy.mock.calls[0]!;
+      const [, init] = firstCall(fetchSpy.mock.calls);
       expect(init?.method).toBe("POST");
       expect(init?.body).toBe(JSON.stringify({ projectId: "p1", name: "Alice", email: "a@b.com" }));
     });
@@ -749,9 +780,9 @@ describe("API client", () => {
 
       await updateTeamMember("m1", { name: "Bob" });
 
-      const [, init] = fetchSpy.mock.calls[0]!;
+      const [, init] = firstCall(fetchSpy.mock.calls);
       expect(init?.method).toBe("PUT");
-      expect(fetchSpy.mock.calls[0]![0]).toContain("/api/team/m1");
+      expect(firstCall(fetchSpy.mock.calls)[0]).toContain("/api/team/m1");
     });
 
     it("deleteTeamMember sends DELETE", async () => {
@@ -759,7 +790,7 @@ describe("API client", () => {
 
       await deleteTeamMember("m1");
 
-      const [, init] = fetchSpy.mock.calls[0]!;
+      const [, init] = firstCall(fetchSpy.mock.calls);
       expect(init?.method).toBe("DELETE");
     });
   });
@@ -771,7 +802,7 @@ describe("API client", () => {
 
       await getIssueComments("i1", { limit: 10 });
 
-      const url = fetchSpy.mock.calls[0]![0] as string;
+      const url = firstCall(fetchSpy.mock.calls)[0] as string;
       expect(url).toContain("/api/issues/i1/comments");
       expect(url).toContain("limit=10");
     });
@@ -782,7 +813,7 @@ describe("API client", () => {
 
       await createIssueComment("i1", { authorName: "Alice", body: "Looks good" });
 
-      const [, init] = fetchSpy.mock.calls[0]!;
+      const [, init] = firstCall(fetchSpy.mock.calls);
       expect(init?.method).toBe("POST");
     });
 
@@ -791,9 +822,9 @@ describe("API client", () => {
 
       await deleteIssueComment("c1");
 
-      const [, init] = fetchSpy.mock.calls[0]!;
+      const [, init] = firstCall(fetchSpy.mock.calls);
       expect(init?.method).toBe("DELETE");
-      expect(fetchSpy.mock.calls[0]![0]).toContain("/api/comments/c1");
+      expect(firstCall(fetchSpy.mock.calls)[0]).toContain("/api/comments/c1");
     });
   });
 
@@ -804,7 +835,7 @@ describe("API client", () => {
 
       await searchAll("TypeError", "p1");
 
-      const url = fetchSpy.mock.calls[0]![0] as string;
+      const url = firstCall(fetchSpy.mock.calls)[0] as string;
       expect(url).toContain("/api/search");
       expect(url).toContain("q=TypeError");
       expect(url).toContain("projectId=p1");
@@ -818,10 +849,10 @@ describe("API client", () => {
 
       await getStorage("admin-secret");
 
-      const [, init] = fetchSpy.mock.calls[0]!;
+      const [, init] = firstCall(fetchSpy.mock.calls);
       const headers = init?.headers as Headers;
       expect(headers.get("Authorization")).toBe("Bearer admin-secret");
-      expect(fetchSpy.mock.calls[0]![0]).toContain("/api/admin/storage");
+      expect(firstCall(fetchSpy.mock.calls)[0]).toContain("/api/admin/storage");
     });
 
     it("getRetention uses custom admin key header", async () => {
@@ -830,7 +861,7 @@ describe("API client", () => {
 
       await getRetention("admin-secret");
 
-      const [, init] = fetchSpy.mock.calls[0]!;
+      const [, init] = firstCall(fetchSpy.mock.calls);
       const headers = init?.headers as Headers;
       expect(headers.get("Authorization")).toBe("Bearer admin-secret");
     });
@@ -841,10 +872,10 @@ describe("API client", () => {
 
       await updateRetention("admin-secret", "events", 60);
 
-      const [, init] = fetchSpy.mock.calls[0]!;
+      const [, init] = firstCall(fetchSpy.mock.calls);
       expect(init?.method).toBe("PUT");
       expect(init?.body).toBe(JSON.stringify({ retentionDays: 60 }));
-      expect(fetchSpy.mock.calls[0]![0]).toContain("/api/admin/retention/events");
+      expect(firstCall(fetchSpy.mock.calls)[0]).toContain("/api/admin/retention/events");
     });
   });
 });

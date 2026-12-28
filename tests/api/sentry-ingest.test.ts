@@ -2,36 +2,39 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const UUID = "550e8400-e29b-41d4-a716-446655440000";
 
+function mockTransaction() {
+  return {
+    select: vi.fn().mockReturnValue({
+      from: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({
+          limit: vi.fn().mockReturnValue({
+            for: vi.fn().mockResolvedValue([]),
+          }),
+        }),
+      }),
+    }),
+    insert: vi.fn().mockReturnValue({
+      values: vi.fn().mockReturnValue({
+        returning: vi.fn().mockResolvedValue([{ id: "new-issue-id" }]),
+      }),
+    }),
+    update: vi.fn().mockReturnValue({
+      set: vi.fn().mockReturnValue({
+        where: vi.fn().mockResolvedValue(undefined),
+      }),
+    }),
+  };
+}
+
 // ── Mock db ────────────────────────────────────────────────────────────
 vi.mock("../../src/store/db.js", () => ({
   db: {
     insert: vi.fn().mockReturnValue({
       values: vi.fn().mockResolvedValue(undefined),
     }),
-    transaction: vi.fn().mockImplementation(async (cb: Function) => {
-      const tx = {
-        select: vi.fn().mockReturnValue({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockReturnValue({
-                for: vi.fn().mockResolvedValue([]),
-              }),
-            }),
-          }),
-        }),
-        insert: vi.fn().mockReturnValue({
-          values: vi.fn().mockReturnValue({
-            returning: vi.fn().mockResolvedValue([{ id: "new-issue-id" }]),
-          }),
-        }),
-        update: vi.fn().mockReturnValue({
-          set: vi.fn().mockReturnValue({
-            where: vi.fn().mockResolvedValue(undefined),
-          }),
-        }),
-      };
-      return cb(tx);
-    }),
+    transaction: vi.fn(async (run: (tx: ReturnType<typeof mockTransaction>) => unknown) =>
+      run(mockTransaction()),
+    ),
   },
 }));
 

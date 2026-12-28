@@ -68,8 +68,6 @@ export async function runHttpCheck(
       res = await fetch(currentUrl, fetchOpts);
     }
     const responseTimeMs = Date.now() - start;
-    clearTimeout(timeout);
-
     if (url.startsWith("https://")) {
       try {
         const urlObj = new URL(url);
@@ -83,7 +81,7 @@ export async function runHttpCheck(
     let keywordError: string | null = null;
     if (config?.keyword || config?.keywordNot) {
       try {
-        const body = await res.clone().text();
+        const body = await res.text();
         if (config.keyword && !body.includes(config.keyword)) {
           keywordError = `Keyword "${config.keyword}" not found in response body`;
         }
@@ -91,14 +89,13 @@ export async function runHttpCheck(
           keywordError = `Excluded keyword "${config.keywordNot}" found in response body`;
         }
       } catch (_bodyErr) {
-        keywordError = null;
+        keywordError = "Could not read response body";
       }
     }
 
     const success = res.status >= 200 && res.status < 400 && keywordError === null;
     return { statusCode: res.status, responseTimeMs, error: keywordError, success, certExpiry };
   } catch (err: unknown) {
-    clearTimeout(timeout);
     const message =
       err instanceof SsrfError ? err.message : err instanceof Error ? err.message : "Unknown error";
     return {
@@ -108,5 +105,7 @@ export async function runHttpCheck(
       success: false,
       certExpiry,
     };
+  } finally {
+    clearTimeout(timeout);
   }
 }

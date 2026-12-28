@@ -71,5 +71,5 @@ it("redacts the Redis publication and retained entries before delivery", async (
   sink.lrange.mockResolvedValueOnce([JSON.stringify(entry)]);
   const recent = await getRecentLogs("docker-id");
   expect(JSON.stringify(recent)).not.toContain("private-");
-  expect(JSON.parse(recent[0]!.message)).toHaveProperty("upstreamStatus", 401);
+  expect(JSON.parse(recent[0]?.message ?? "")).toHaveProperty("upstreamStatus", 401);
 });

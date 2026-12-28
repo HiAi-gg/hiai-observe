@@ -5,16 +5,23 @@ export function notificationInputType(key: string) {
   return ["host", "user", "from", "chatId"].includes(key) ? "text" : "password";
 }
 
+export function masked(value?: string) {
+  return value?.includes("••••") ?? false;
+}
+
+/** An omitted saved credential means "keep it". Never submit mask text as a replacement. */
 export function notificationFields(
   fields: Array<{ key: string; required: boolean }>,
   data: FormData,
+  saved: Record<string, string> = {},
 ) {
-  return Object.fromEntries(
-    fields.map(({ key, required }) => {
-      const value = data.get(key);
-      if (typeof value !== "string" || (required && !value.trim()))
-        throw new Error("Missing field");
-      return [key, value];
-    }),
-  );
+  const values: Record<string, string> = {};
+  for (const { key, required } of fields) {
+    const value = data.get(key);
+    if (typeof value !== "string" || masked(value)) throw new Error("Invalid field");
+    if (!value && masked(saved[key])) continue;
+    if (required && !value.trim()) throw new Error("Missing field");
+    values[key] = value;
+  }
+  return values;
 }

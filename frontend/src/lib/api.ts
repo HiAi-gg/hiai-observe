@@ -517,11 +517,20 @@ export async function getTrace(id: string, projectId?: string): Promise<TraceDet
   };
 }
 
-export async function getAlerts() {
-  const qs = withProject(new URLSearchParams());
-  // Server returns { items, total }; normalize to { alerts } for callers.
-  const res = await apiFetch<{ items: AlertRule[]; total: number }>(`/api/alerts?${qs}`);
-  return { alerts: res.items ?? [], total: res.total ?? 0 };
+export async function getAlerts(projectId = currentProject.current) {
+  const qs = new URLSearchParams();
+  if (projectId) qs.set("projectId", projectId);
+  // Rules and the history filter both need the full list, including disabled rules.
+  const alerts: AlertRule[] = [];
+  let total = 0;
+  do {
+    if (alerts.length) qs.set("offset", String(alerts.length));
+    const page = await apiFetch<{ items: AlertRule[]; total: number }>(`/api/alerts?${qs}`);
+    total = page.total ?? 0;
+    if (!page.items?.length) break;
+    alerts.push(...page.items);
+  } while (alerts.length < total && alerts.length <= 100_000);
+  return { alerts, total };
 }
 
 export async function createAlert(data: {
@@ -532,7 +541,9 @@ export async function createAlert(data: {
     type:
       | "error_rate"
       | "uptime_down"
+      | "uptime_missing"
       | "resource_threshold"
+      | "trace_count"
       | "trace_error"
       | "token_usage"
       | "ai_cost"
@@ -559,7 +570,7 @@ export async function deleteAlert(id: string) {
 
 export async function testAlert(id: string) {
   return apiFetch<{
-    ok: boolean;
+    delivery: string;
     channels: Array<{
       type: string;
       target: string;
@@ -569,11 +580,18 @@ export async function testAlert(id: string) {
   }>(`/api/alerts/${id}/test`, { method: "POST" });
 }
 
-export async function testAllAlerts() {
+export async function testAllAlerts(projectId = currentProject.current) {
+  const qs = new URLSearchParams();
+  if (projectId) qs.set("projectId", projectId);
   return apiFetch<{
     message: string;
-    results: Array<{ alertId: string; name: string; ok: boolean }>;
-  }>("/api/alerts/test-all", { method: "POST" });
+    results: Array<{
+      alertId: string;
+      name: string;
+      delivery: string;
+      channels: { type: string; ok: boolean }[];
+    }>;
+  }>(`/api/alerts/test-all?${qs}`, { method: "POST" });
 }
 
 export async function getNotificationChannels() {
@@ -623,11 +641,15 @@ export async function rotateApiKey(id: string) {
 // --- Alert History ---
 
 export async function getAlertHistory(params?: {
+  projectId?: string;
+  from?: string;
   alertId?: string;
   limit?: number;
   offset?: number;
 }) {
   const qs = withProject(new URLSearchParams());
+  if (params?.projectId) qs.set("projectId", params.projectId);
+  if (params?.from) qs.set("from", params.from);
   if (params?.alertId) qs.set("alertId", params.alertId);
   if (params?.limit) qs.set("limit", String(params.limit));
   if (params?.offset) qs.set("offset", String(params.offset));

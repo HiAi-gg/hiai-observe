@@ -1,10 +1,12 @@
 import { sql } from "drizzle-orm";
 import { Elysia } from "elysia";
 import packageJson from "../../package.json";
+import { config } from "../lib/config.js";
 import { logger } from "../lib/logger.js";
+import { getLogHealth } from "../monitoring/log-health.js";
 import { db } from "../store/db.js";
 import { redis } from "../store/redis.js";
-import { getWorkerHealth } from "../workers/health.js";
+import { getWorkerHealth, workersReady } from "../workers/health.js";
 
 const startTime = Date.now();
 
@@ -78,7 +80,15 @@ async function collectHealth(set: { status?: number | string }) {
 
   const disk = checkDisk();
 
-  const allOk = postgres === "ok" && redisStatus === "ok" && disk.status === "ok";
+  const workers = getWorkerHealth();
+  const logs = getLogHealth();
+  const logDisabled = config.HIAI_DISABLE_LOG_WORKER === "1";
+  const allOk =
+    workersReady(workers, logDisabled) &&
+    (logDisabled || logs.status !== "degraded") &&
+    postgres === "ok" &&
+    redisStatus === "ok" &&
+    disk.status === "ok";
   const anyOk = postgres === "ok" || redisStatus === "ok";
 
   const status = allOk ? "ok" : anyOk ? "degraded" : "error";
@@ -104,7 +114,8 @@ async function collectHealth(set: { status?: number | string }) {
       redis: redisStatus,
       disk: disk.status,
     },
-    workers: getWorkerHealth(),
+    workers,
+    logs: logDisabled ? { status: "disabled" } : logs,
     lastError: lastError
       ? {
           message: lastError.message,
@@ -122,6 +133,11 @@ async function getPublicHealth({ set }: { set: { status?: number | string } }) {
 export const healthPlugin = new Elysia()
   .get("/api/health", getPublicHealth)
   .get("/health", getPublicHealth)
+  .get("/api/ready", async ({ set }) => {
+    const health = await getPublicHealth({ set });
+    if (health.status !== "ok") set.status = 503;
+    return health;
+  })
   .get("/api/health/details", async ({ request, set }) => {
     const { adminKeyFromRequest } = await import("../lib/admin-auth.js");
     const admin = adminKeyFromRequest(request);

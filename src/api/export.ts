@@ -36,8 +36,9 @@ function csvCell(value: unknown): string {
 }
 
 function toCsv(rows: Record<string, unknown>[]): string {
-  if (rows.length === 0) return "";
-  const headers = Object.keys(rows[0]!);
+  const first = rows[0];
+  if (!first) return "";
+  const headers = Object.keys(first);
   const lines = [headers.join(",")];
   for (const row of rows) {
     lines.push(headers.map((h) => csvCell(row[h])).join(","));

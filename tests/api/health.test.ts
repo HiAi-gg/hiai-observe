@@ -48,3 +48,18 @@ describe("health endpoint", () => {
     });
   });
 });
+
+it("reports a failed worker without causing liveness restarts", async () => {
+  const { recordWorkerFailure, recordWorkerRun } = await import("../../src/workers/health.js");
+  recordWorkerFailure("retention");
+  try {
+    const health = await healthPlugin.handle(new Request("http://localhost/api/health"));
+    expect(health.status).toBe(200);
+    expect((await health.json()).status).toBe("degraded");
+    const ready = await healthPlugin.handle(new Request("http://localhost/api/ready"));
+    expect(ready.status).toBe(503);
+  } finally {
+    recordWorkerRun("retention");
+  }
+  expect((await healthPlugin.handle(new Request("http://localhost/api/ready"))).status).toBe(200);
+});

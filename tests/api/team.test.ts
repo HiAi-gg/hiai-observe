@@ -21,6 +21,7 @@
 
 import { Elysia } from "elysia";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createChain, type Rows } from "./query-mock.js";
 
 const MEMBER_ID = "550e8400-e29b-41d4-a716-446655440000";
 const PROJECT_ID = "660e8400-e29b-41d4-a716-446655440001";
@@ -35,28 +36,7 @@ const mockMember = {
   updatedAt: new Date("2026-06-01"),
 };
 
-function createChain(result: any) {
-  const chain: any = {};
-  for (const m of [
-    "from",
-    "where",
-    "orderBy",
-    "limit",
-    "offset",
-    "returning",
-    "set",
-    "values",
-    "delete",
-    "groupBy",
-  ]) {
-    chain[m] = vi.fn().mockReturnValue(chain);
-  }
-  chain.then = (resolve: Function, reject?: Function) =>
-    Promise.resolve(result).then(resolve, reject);
-  return chain;
-}
-
-let queue: any[][] = [];
+let queue: Rows[] = [];
 const dbMock = {
   select: vi.fn(() => {
     const next = queue.shift() ?? [];
@@ -70,9 +50,9 @@ const dbMock = {
 vi.mock("../../src/store/db.js", () => ({ db: dbMock }));
 
 vi.mock("drizzle-orm", () => ({
-  eq: vi.fn((col: any, val: any) => ({ col, val, op: "eq" })),
-  and: vi.fn((...args: any[]) => ({ args, op: "and" })),
-  desc: vi.fn((col: any) => ({ col, op: "desc" })),
+  eq: vi.fn((col: unknown, val: unknown) => ({ col, val, op: "eq" })),
+  and: vi.fn((...args: unknown[]) => ({ args, op: "and" })),
+  desc: vi.fn((col: unknown) => ({ col, op: "desc" })),
   count: vi.fn(() => ({ op: "count" })),
 }));
 
@@ -88,7 +68,9 @@ vi.mock("../../src/lib/rbac.js", () => ({
 }));
 
 vi.mock("../../src/middleware/auth.js", async () => {
-  const actual = await vi.importActual<any>("../../src/middleware/auth.js");
+  const actual = await vi.importActual<typeof import("../../src/middleware/auth.js")>(
+    "../../src/middleware/auth.js",
+  );
   return actual;
 });
 

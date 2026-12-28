@@ -9,6 +9,7 @@ vi.mock("../../src/store/db.js", () => {
   return {
     db: {
       select: vi.fn(() => chain),
+      update: vi.fn(() => ({ set: vi.fn(() => ({ where: vi.fn(async () => undefined) })) })),
       insert: vi.fn(() => ({ values: vi.fn(async () => undefined) })),
     },
   };

@@ -137,6 +137,12 @@ export const notificationsRoutes = new Elysia({ prefix: "/api/notifications" })
         return { error: `Invalid channel. Must be: ${VALID_CHANNELS.join(", ")}` };
       }
 
+      const recipient = body.config.to?.trim();
+      if (params.channel === "email" && recipient && !EMAIL_ADDRESS.test(recipient)) {
+        set.status = 400;
+        return { error: "Default recipient must be an email address" };
+      }
+
       if (!scope.admin && body.projectId !== scope.projectId) {
         set.status = 403;
         return { error: "Forbidden: cannot configure notifications for another project" };
@@ -458,6 +464,8 @@ const SENSITIVE_KEYS = new Set([
   "userKey",
   "apiKey",
 ]);
+
+const EMAIL_ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function encryptConfig(config: Record<string, string>): Record<string, string> {
   if (!hasEncryptionKey()) return config;

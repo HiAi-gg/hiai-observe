@@ -212,7 +212,7 @@ function getStatusTransitions(status: string): string[] {
                     <span class="text-xs text-[var(--muted-foreground)] mt-1 line-clamp-1">{incident.description}</span>
                   {/if}
                   {#if incident.monitorId}
-                    {@const mon = monitorsList.find(m => m.id === incident.monitorId)}
+                    {const mon = $derived(monitorsList.find(m => m.id === incident.monitorId))}
                     {#if mon}
                       <span class="inline-flex items-center gap-1 text-[10px] text-[var(--primary)] mt-1.5 font-medium">
                         <svg class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">

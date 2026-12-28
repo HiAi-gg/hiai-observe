@@ -269,8 +269,8 @@ $effect(() => {
 
 {#snippet navList(expanded: boolean)}
   {#each navItems as item (item.href)}
-    {@const active = item.href === resolve("/") ? (page.url.pathname === item.href || page.url.pathname === `${item.href}/`) : page.url.pathname.startsWith(item.href)}
-    {@const hasChildren = 'children' in item && item.children}
+    {const active = $derived(item.href === resolve("/") ? (page.url.pathname === item.href || page.url.pathname === `${item.href}/`) : page.url.pathname.startsWith(item.href))}
+    {const hasChildren = $derived('children' in item && item.children)}
     <div>
       <a
         href={item.href}
@@ -287,7 +287,7 @@ $effect(() => {
       {#if expanded && hasChildren && active}
         <div class="ml-8 mt-0.5 space-y-0.5">
           {#each item.children as child (child.href)}
-            {@const childActive = page.url.pathname === child.href}
+            {const childActive = $derived(page.url.pathname === child.href)}
             <a
               href={child.href}
               class="flex items-center rounded-md px-3 py-2 text-xs font-medium transition-colors {childActive ? 'bg-[color-mix(in_oklch,var(--primary)_7%,transparent)] text-[var(--primary)]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--accent)]'}"

@@ -211,8 +211,8 @@ const tokensByModel = $derived.by(() => {
 
           <div class="divide-y divide-[var(--border)]/50">
             {#each orderedSpans as span (span.span_id)}
-              {@const pct = totalDuration > 0 ? (span.offsetMs / totalDuration) * 100 : 0}
-              {@const widthPct = totalDuration > 0 ? Math.max((span.durationMs / totalDuration) * 100, 0.5) : 0}
+              {const pct = $derived(totalDuration > 0 ? (span.offsetMs / totalDuration) * 100 : 0)}
+              {const widthPct = $derived(totalDuration > 0 ? Math.max((span.durationMs / totalDuration) * 100, 0.5) : 0)}
               <button type="button"
                 class="flex w-full items-center gap-0 px-4 py-2 text-left transition-colors hover:bg-[var(--primary)]/5 {selectedSpan?.span_id === span.span_id ? 'bg-[var(--primary)]/10' : ''}"
                 onclick={() => selectedSpan = selectedSpan?.span_id === span.span_id ? null : span}
@@ -310,8 +310,8 @@ const tokensByModel = $derived.by(() => {
             </div>
             <div class="p-4 space-y-3">
               {#each tokensByModel as [model, tokens] (model)}
-                {@const maxTokens = tokensByModel[0]?.[1] ?? 1}
-                {@const barPct = (tokens / maxTokens) * 100}
+                {const maxTokens = $derived(tokensByModel[0]?.[1] ?? 1)}
+                {const barPct = $derived((tokens / maxTokens) * 100)}
                 <div>
                   <div class="flex items-center justify-between text-xs mb-1">
                     <span class="font-medium text-[var(--foreground)]">{model}</span>

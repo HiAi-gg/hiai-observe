@@ -61,7 +61,7 @@ function levelBg(level: string) {
 
 <div class="space-y-1">
   {#each groups as g (g.name)}
-    {@const isExpanded = expanded.has(g.name)}
+    {const isExpanded = $derived(expanded.has(g.name))}
     <div class="overflow-hidden rounded-lg border border-[var(--border)]">
       <button type="button"
         onclick={() => toggleGroup(g.name)}
@@ -83,8 +83,8 @@ function levelBg(level: string) {
           <table class="w-full font-mono text-xs">
             <tbody>
               {#each g.entries as log (log.id)}
-                {@const isJsonMsg = isJson(stripAnsi(log.message))}
-                {@const isStack = isStackTrace(stripAnsi(log.message))}
+                {const isJsonMsg = $derived(isJson(stripAnsi(log.message)))}
+                {const isStack = $derived(isStackTrace(stripAnsi(log.message)))}
                 <tr class="border-t border-[var(--border)] {levelBg(log.level)} align-top">
                   <td class="whitespace-nowrap px-3 py-1 text-[var(--muted-foreground)]">
                     {new Date(log.timestamp).toLocaleTimeString()}
@@ -94,7 +94,7 @@ function levelBg(level: string) {
                   </td>
                   <td class="px-3 py-1 text-[var(--foreground)] break-all">
                     {#if isJsonMsg}
-                      {@const plainMsg = stripAnsi(log.message)}
+                      {const plainMsg = $derived(stripAnsi(log.message))}
                       <button type="button"
                         onclick={() => toggleJson(log.id)}
                         class="inline-flex items-center gap-1 text-[var(--primary)] hover:underline"
@@ -108,8 +108,8 @@ function levelBg(level: string) {
                         <span class="text-[var(--muted-foreground)]">{plainMsg.slice(0, 120)}{plainMsg.length > 120 ? "..." : ""}</span>
                       {/if}
                     {:else if isStack}
-                      {@const plainMsg = stripAnsi(log.message)}
-                      {@const lines = plainMsg.split("\n")}
+                      {const plainMsg = $derived(stripAnsi(log.message))}
+                      {const lines = $derived(plainMsg.split("\n"))}
                       <button type="button"
                         onclick={() => toggleStack(log.id)}
                         class="inline-flex items-center gap-1 text-[var(--warning)] hover:underline"

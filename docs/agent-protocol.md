@@ -12,6 +12,12 @@
 
 `memoryTotal`, `diskTotal` and `cores` are optional, but the dashboard needs the totals to show percentages. The limit is 60 reports per minute per host. [api.md](api.md#agent-ingest-b13b) has a full example.
 
+When the local Docker socket is readable, the agent also reports running container IDs,
+names, status, CPU percentage and memory in MiB. It reads only the container list and
+stats via `/var/run/docker.sock`. A missing or restricted socket leaves host reporting
+enabled. **Docker socket access is effectively root access**, even with a read-only
+socket mount. Do not grant the agent Docker access solely for host metrics.
+
 The ready-made client is `hiai-observe-agent` in `@hiai-gg/hiai-observe`. It needs Bun and Linux:
 
 | Variable | Default | |

@@ -296,7 +296,7 @@ function sparklinePath(data: number[]): string {
   {:else}
     <div class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
       {#each monitors as monitor (monitor.id)}
-        {@const certWarn = certExpiryWarning(monitor)}
+        {const certWarn = $derived(certExpiryWarning(monitor))}
         <div class="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 transition-colors hover:border-[var(--primary)]/30">
           <div class="flex items-center justify-between mb-1">
             <div class="flex items-center gap-3">
@@ -343,9 +343,9 @@ function sparklinePath(data: number[]): string {
           {#if (monitor as unknown as { latestCheck?: unknown }).latestCheck
             ?? (monitor as unknown as { lastCheck?: unknown }).lastCheck
             ?? (monitor as unknown as { last_check?: unknown }).last_check}
-            {@const lc = ((monitor as unknown as { latestCheck?: { statusCode?: number | null; status_code?: number | null; responseTimeMs?: number; response_time_ms?: number } }).latestCheck
+            {const lc = $derived(((monitor as unknown as { latestCheck?: { statusCode?: number | null; status_code?: number | null; responseTimeMs?: number; response_time_ms?: number } }).latestCheck
               ?? (monitor as unknown as { lastCheck?: { statusCode?: number | null; status_code?: number | null; responseTimeMs?: number; response_time_ms?: number } }).lastCheck
-              ?? (monitor as unknown as { last_check?: { statusCode?: number | null; status_code?: number | null; responseTimeMs?: number; response_time_ms?: number } }).last_check)!}
+              ?? (monitor as unknown as { last_check?: { statusCode?: number | null; status_code?: number | null; responseTimeMs?: number; response_time_ms?: number } }).last_check)!)}
             <div class="mt-3 flex items-center justify-between border-t border-[var(--border)] pt-3 text-xs text-[var(--muted-foreground)]">
               <span>Status: {lc.statusCode ?? lc.status_code ?? "N/A"}</span>
               <span>{lc.responseTimeMs ?? lc.response_time_ms ?? "?"}ms</span>

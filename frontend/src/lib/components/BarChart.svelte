@@ -39,8 +39,8 @@ const totalHeight = $derived(data.length * (barHeight + gap));
     aria-label={title || "Bar chart"}
   >
     {#each data as item, i (item.label)}
-      {@const y = i * (barHeight + gap)}
-      {@const barWidth = (item.value / max) * chartWidth}
+      {const y = $derived(i * (barHeight + gap))}
+      {const barWidth = $derived((item.value / max) * chartWidth)}
 
       <text
         x={labelWidth - 8}

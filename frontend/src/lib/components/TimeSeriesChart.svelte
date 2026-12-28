@@ -132,7 +132,7 @@ onMount(() => {
     >
       <!-- Grid lines -->
       {#each yTicks() as tick}
-        {@const y = padding.top + chartHeight - ((tick - minVal) / range) * chartHeight}
+        {const y = $derived(padding.top + chartHeight - ((tick - minVal) / range) * chartHeight)}
         <line
           x1={padding.left} y1={y}
           x2={padding.left + chartWidth} y2={y}
@@ -145,7 +145,7 @@ onMount(() => {
 
       <!-- X-axis labels -->
       {#each xTicks() as tick}
-        {@const x = padding.left + (tick.index / Math.max(1, data.length - 1)) * chartWidth}
+        {const x = $derived(padding.left + (tick.index / Math.max(1, data.length - 1)) * chartWidth)}
         <text x={x} y={height - 8} text-anchor="middle" class="fill-[var(--muted-foreground)] text-xs">
           {formatTime(tick.time)}
         </text>

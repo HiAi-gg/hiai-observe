@@ -112,6 +112,12 @@ HIAI_OBSERVE_URL=http://observe.example.com HIAI_OBSERVE_API_KEY=ho_your_key \
   bunx --bun -p @hiai-gg/hiai-observe hiai-observe-agent
 ```
 
+When the local Docker socket is readable, the agent also reports running container IDs,
+names, status, CPU percentage and memory in MiB. It reads only the container list and
+stats via `/var/run/docker.sock`. A missing or restricted socket leaves host reporting
+enabled. **Docker socket access is effectively root access**, even with a read-only
+socket mount. Do not grant the agent Docker access solely for host metrics.
+
 It needs the Bun runtime. Everything else in this package also runs on Node.
 
 ## License

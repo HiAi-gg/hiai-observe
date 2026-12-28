@@ -1345,7 +1345,7 @@ List all available notification channel types with their configuration schema an
 }
 ```
 
-`configured` is `true` when the required env vars for a channel are present at server boot. Channel types: `telegram`, `discord`, `email`, `slack`, `webhook`, `pagerduty`, `teams`, `ntfy`, `gotify`, `pushover`.
+`configured` is `true` when the required env vars for a channel are present at server boot. The `email` channel also has an optional `to` field ("Default recipient"): alert rules without their own channel send email to this address, and `PUT /api/notifications/email` rejects a `to` that is not an email address. Channel types: `telegram`, `discord`, `email`, `slack`, `webhook`, `pagerduty`, `teams`, `ntfy`, `gotify`, `pushover`.
 
 ```bash
 curl http://localhost:8001/api/alerts/channels \

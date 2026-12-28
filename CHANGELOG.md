@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `hiai-observe doctor` checks the Skills, MCP settings and plugins of Codex and Claude Code on your machine. It needs no server, sends nothing and starts none of the configured commands. See [Agent Health](docs/agent-health.md).
 - `hiai-observe doctor --upload --environment <name>` sends codes and counts to Observe. The new **Agent Health** page shows each environment, what is new, fixed or back, and what to do. Names, paths and contents stay on your machine.
 - The alert condition `agent_health` reports new errors in the agent setup. Its rule is created with the first upload and is off.
+- The email channel has an optional default recipient, so alert rules without their own channel can send email. Thanks to [@Harsh-07-Raja](https://github.com/Harsh-07-Raja) ([#36](https://github.com/HiAi-gg/hiai-observe/pull/36)).
 
 ## [0.3.2] - 2026-12-28
 

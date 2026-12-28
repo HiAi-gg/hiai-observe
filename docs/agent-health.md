@@ -19,7 +19,7 @@ npx @hiai-gg/hiai-observe doctor --skills --mcp --json        # two of three are
 | Claude Code MCP servers | `.mcp.json`, and `.claude.json` for you and the current project | Syntax, type, URL, reserved names, `${VAR}` without a value or default |
 | Codex Skills | `.agents/skills` | `SKILL.md`, frontmatter, name, description, name clashes |
 | Claude Code Skills | `.claude/skills` | The same. A missing name is allowed, because Claude Code uses the folder name |
-| Portable plugins | A folder, or `plugins/<name>`, whose `plugin.json` has an [Agent Plugins](https://agent-plugins.org) `$schema` | Everything that [Agent Plugins Doctor](https://www.npmjs.com/package/@hiai-gg/agent-plugins-doctor) checks |
+| Portable plugins | A folder, or `plugins/<name>`, whose `plugin.json` has an [Agent Plugins](https://agent-plugins.org) `$schema` | Specifications 1.0.0 and 1.1.0, with `hooks.json`: everything that [Agent Plugins Doctor](https://www.npmjs.com/package/@hiai-gg/agent-plugins-doctor) checks |
 | Native plugins | `.claude-plugin`, `.codex-plugin` | Only the JSON syntax of the manifest |
 
 Without `--root`, doctor reads your home folder, the current folder and its parents up to the repository root. `CODEX_HOME` and `CLAUDE_CONFIG_DIR` are respected. With `--root`, it reads nothing outside that folder.

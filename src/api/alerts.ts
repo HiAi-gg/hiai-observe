@@ -569,6 +569,12 @@ export const alertsRoutes = new Elysia({ prefix: "/api/alerts" })
               envVar: "SMTP_FROM",
               required: true,
             },
+            {
+              key: "to",
+              label: "Default recipient",
+              envVar: "",
+              required: false,
+            },
           ],
           configured: !!(config.SMTP_HOST && config.SMTP_FROM),
         },

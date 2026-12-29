@@ -134,7 +134,7 @@ async function handleAddMonitor() {
       dns_resolver: newType === "dns" && newDnsResolver ? newDnsResolver : undefined,
     });
 
-    if (created.heartbeatUrl) {
+    if (created.heartbeatUrl && currentProject.current === projectId) {
       createdHeartbeat = { name: created.monitor.name, url: created.heartbeatUrl };
       copiedHeartbeat = false;
     }
@@ -188,6 +188,12 @@ $effect(() => {
   selectedPeriod;
   selectedGroup;
   load();
+});
+
+$effect(() => {
+  currentProject.current;
+  createdHeartbeat = null;
+  copiedHeartbeat = false;
 });
 
 function statusDot(monitor: Monitor) {

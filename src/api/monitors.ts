@@ -29,11 +29,18 @@ function sanitizeMonitor<T extends Record<string, unknown>>(
   return rest;
 }
 
-function heartbeatBaseUrl(): string {
-  if (config.BETTER_AUTH_URL !== "http://localhost:8001") {
-    return config.BETTER_AUTH_URL.replace(/\/+$/, "");
+const DEFAULT_LOCAL_URL = "http://localhost:8001";
+
+export function heartbeatBaseUrl(
+  cfg: Pick<typeof config, "OBSERVE_URL" | "BETTER_AUTH_URL" | "PORT"> = config,
+): string {
+  if (cfg.OBSERVE_URL !== DEFAULT_LOCAL_URL) {
+    return cfg.OBSERVE_URL.replace(/\/+$/, "");
   }
-  return `http://localhost:${config.PORT}`;
+  if (cfg.BETTER_AUTH_URL !== DEFAULT_LOCAL_URL) {
+    return cfg.BETTER_AUTH_URL.replace(/\/+$/, "");
+  }
+  return `http://localhost:${cfg.PORT}`;
 }
 
 export const monitorsPlugin = new Elysia({ prefix: "/api/monitors" })

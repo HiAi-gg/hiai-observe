@@ -153,7 +153,24 @@ export async function uptimeResults(rule: AlertRule): Promise<AlertEvaluationRes
     condition.consecutiveFailures ?? (condition.threshold > 0 ? Math.ceil(condition.threshold) : 3);
   if (condition.type === "uptime_missing") {
     const rows = await db.execute(sql`
-      SELECT m.id, m.name, floor(extract(epoch from (now() - coalesce(c.checked_at,m.created_at))) / greatest(m.interval_seconds,1))::int AS missed,
+      SELECT m.id, m.name,
+        CASE
+          WHEN m.type = 'heartbeat' THEN
+            CASE
+              WHEN now() <= coalesce(m.last_heartbeat_at, m.created_at)
+                + make_interval(secs => m.interval_seconds + coalesce(m.heartbeat_grace_seconds, 60))
+              THEN 0
+              ELSE 1 + floor(
+                extract(epoch from (
+                  now() - (
+                    coalesce(m.last_heartbeat_at, m.created_at)
+                    + make_interval(secs => m.interval_seconds + coalesce(m.heartbeat_grace_seconds, 60))
+                  )
+                )) / greatest(m.interval_seconds, 1)
+              )::int
+            END
+          ELSE floor(extract(epoch from (now() - coalesce(c.checked_at,m.created_at))) / greatest(m.interval_seconds,1))::int
+        END AS missed,
         (SELECT h.context->>'status' FROM alert_history h WHERE h.alert_id = ${rule.id}
           AND h.context->>'monitorId'=m.id::text ORDER BY h.triggered_at DESC LIMIT 1) AS previous
       FROM uptime_monitors m LEFT JOIN LATERAL
@@ -184,7 +201,9 @@ export async function uptimeResults(rule: AlertRule): Promise<AlertEvaluationRes
     FROM uptime_monitors m
     CROSS JOIN LATERAL (
       SELECT success, checked_at, id FROM uptime_checks
-      WHERE monitor_id = m.id ORDER BY checked_at DESC, id DESC
+      WHERE monitor_id = m.id
+        AND (m.type <> 'heartbeat' OR m.last_heartbeat_at IS NULL OR checked_at >= m.last_heartbeat_at)
+      ORDER BY checked_at DESC, id DESC
       LIMIT ${Math.min(1001, threshold + 1)}
     ) c
     WHERE m.project_id = ${projectId} AND m.active

@@ -132,30 +132,32 @@ export async function updateMonitor(
 }
 
 export async function recordHeartbeat(tokenHash: string, now: Date = new Date()): Promise<boolean> {
-  const [monitor] = await db
-    .update(uptimeMonitors)
-    .set({ lastHeartbeatAt: now, updatedAt: now })
-    .where(
-      and(
-        eq(uptimeMonitors.heartbeatTokenHash, tokenHash),
-        eq(uptimeMonitors.type, "heartbeat"),
-        eq(uptimeMonitors.active, true),
-      ),
-    )
-    .returning({ id: uptimeMonitors.id });
+  return db.transaction(async (tx) => {
+    const [monitor] = await tx
+      .update(uptimeMonitors)
+      .set({ lastHeartbeatAt: now, updatedAt: now })
+      .where(
+        and(
+          eq(uptimeMonitors.heartbeatTokenHash, tokenHash),
+          eq(uptimeMonitors.type, "heartbeat"),
+          eq(uptimeMonitors.active, true),
+        ),
+      )
+      .returning({ id: uptimeMonitors.id });
 
-  if (!monitor) return false;
+    if (!monitor) return false;
 
-  await db.insert(uptimeChecks).values({
-    monitorId: monitor.id,
-    statusCode: 200,
-    responseTimeMs: 0,
-    error: null,
-    success: true,
-    checkedAt: now,
+    await tx.insert(uptimeChecks).values({
+      monitorId: monitor.id,
+      statusCode: 200,
+      responseTimeMs: 0,
+      error: null,
+      success: true,
+      checkedAt: now,
+    });
+
+    return true;
   });
-
-  return true;
 }
 
 export async function deleteMonitor(id: string) {

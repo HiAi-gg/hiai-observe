@@ -101,7 +101,7 @@ vi.mock("../../src/store/uptime.js", () => ({
 
 const { authGuard } = await import("../../src/middleware/auth.js");
 const { pathBucket } = await import("../../src/middleware/rate-limiter.js");
-const { hashHeartbeatToken, heartbeatPlugin, monitorsPlugin } = await import(
+const { hashHeartbeatToken, heartbeatBaseUrl, heartbeatPlugin, monitorsPlugin } = await import(
   "../../src/api/monitors.js"
 );
 const { runUptimeTick, stopUptimeWorker } = await import("../../src/monitoring/uptime-worker.js");
@@ -304,6 +304,32 @@ describe("heartbeat monitor API and secret address", () => {
     expect(bucketA).toBe("/api/heartbeat/:token");
     expect(bucketB).toBe("/api/heartbeat/:token");
     expect(bucketA).not.toContain(secretA);
+  });
+
+  it("uses OBSERVE_URL when configured and falls back to BETTER_AUTH_URL and PORT", () => {
+    expect(
+      heartbeatBaseUrl({
+        OBSERVE_URL: "https://observe.example.test/",
+        BETTER_AUTH_URL: "http://localhost:8001",
+        PORT: 8001,
+      }),
+    ).toBe("https://observe.example.test");
+
+    expect(
+      heartbeatBaseUrl({
+        OBSERVE_URL: "http://localhost:8001",
+        BETTER_AUTH_URL: "https://auth.example.test/",
+        PORT: 8001,
+      }),
+    ).toBe("https://auth.example.test");
+
+    expect(
+      heartbeatBaseUrl({
+        OBSERVE_URL: "http://localhost:8001",
+        BETTER_AUTH_URL: "http://localhost:8001",
+        PORT: 9000,
+      }),
+    ).toBe("http://localhost:9000");
   });
 
   it("records a late daily job about once a minute and writes nothing while on time", async () => {

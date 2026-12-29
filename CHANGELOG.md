@@ -7,12 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `hiai-observe doctor` checks the Skills, MCP settings and plugins of Codex and Claude Code on your machine. It needs no server, sends nothing and starts none of the configured commands. See [Agent Health](docs/agent-health.md).
+
 ## [0.3.3] - 2026-12-28
 
 - Uptime alerts evaluate consecutive failures per active monitor, including failed content checks on HTTP 200. Rules can detect missing checks and record recovery. Slow checks no longer overlap.
 - The internal alert history separates tests, recoveries and delivery results. Enable project channels in Settings to receive external alerts. Tests and background notifications now use the same decrypted credentials.
 - The readiness endpoint reports degraded workers and Docker log collection. The log reader resumes interrupted streams and tracks reconnects and dropped lines.
 - Retention now counts affected rows, processes multiple batches and resumes overdue work after a restart.
+- The email channel has an optional default recipient, so alert rules without their own channel can send email. Thanks to [@Harsh-07-Raja](https://github.com/Harsh-07-Raja) ([#36](https://github.com/HiAi-gg/hiai-observe/pull/36)).
 
 ### Upgrade
 

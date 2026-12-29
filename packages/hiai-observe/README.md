@@ -31,6 +31,16 @@ hiai-observe sourcemaps upload dist --release shop@1.0.0
 
 Add `--json` for machine-readable output and `--help` for all commands.
 
+`hiai-observe doctor` needs no server and no key. It checks the Skills, MCP settings and plugins
+of Codex and Claude Code on your machine:
+
+```bash
+hiai-observe doctor                        # your home folder and the current project
+hiai-observe doctor --root ./project --json
+```
+
+It only reads files. See [Agent Health](https://github.com/HiAi-gg/hiai-observe/blob/main/docs/agent-health.md).
+
 ## 2. MCP server: `hiai-observe-mcp`
 
 Lets a coding agent query Observe: 21 read-only tools for issues, traces, AI cost, logs, uptime and hosts.

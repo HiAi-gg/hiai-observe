@@ -117,7 +117,7 @@ describe("batch deletion", () => {
     const res = await requestCleanup();
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ message: "Cleanup complete", totalDeleted: total });
-    expect(state.remove).toHaveBeenCalledTimes(6 + batches.length);
+    expect(state.remove).toHaveBeenCalledTimes(8 + batches.length);
     expect(state.complete).toHaveBeenCalledOnce();
     expect(state.unlock).toHaveBeenCalledOnce();
     expect(state.release).toHaveBeenCalledOnce();
@@ -166,10 +166,10 @@ describe("batch deletion", () => {
     expect(state.remove).not.toHaveBeenCalled();
     state.recent = null;
     await vi.advanceTimersByTimeAsync(15 * 60_000);
-    expect(state.remove).toHaveBeenCalledTimes(7);
+    expect(state.remove).toHaveBeenCalledTimes(9);
     stopRetentionWorker();
     await vi.advanceTimersByTimeAsync(15 * 60_000);
-    expect(state.remove).toHaveBeenCalledTimes(7);
+    expect(state.remove).toHaveBeenCalledTimes(9);
   });
 });
 
@@ -191,7 +191,7 @@ describe("per-table retention config", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.defaultDays).toBe(30);
-    expect(body.tables).toHaveLength(7);
+    expect(body.tables).toHaveLength(9);
     expect(body.tables[0].retentionDays).toBe(30);
   });
 
@@ -213,7 +213,7 @@ describe("per-table retention config", () => {
 
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.tables).toHaveLength(7);
+    expect(body.tables).toHaveLength(9);
 
     const eventsConfig = body.tables.find((t: { tableName: string }) => t.tableName === "events");
     const tracesConfig = body.tables.find((t: { tableName: string }) => t.tableName === "traces");
@@ -224,7 +224,7 @@ describe("per-table retention config", () => {
     expect(logsConfig.retentionDays).toBe(30); // falls back to default
   });
 
-  it("lists all 7 tables", async () => {
+  it("lists all 9 tables", async () => {
     selectQueue = [[]];
 
     const { adminRoutes } = await import("../../src/workers/retention.js");
@@ -247,6 +247,8 @@ describe("per-table retention config", () => {
       "host_stats",
       "uptime_checks",
       "alert_history",
+      "agent_health_scans",
+      "agent_health_findings",
     ]);
   });
 });

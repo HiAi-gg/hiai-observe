@@ -134,6 +134,7 @@ The Elysia API layer. `GET /api/openapi.json` lists every route:
 | `monitorsPlugin` | `/api/monitors` | Uptime monitor CRUD (HTTP, TCP, DNS, ping, gRPC, cert) |
 | `statusPagePlugin` | `/api/status` | Public status pages |
 | `infrastructureRoutes` | `/api/infrastructure` | Docker + host + GPU metrics |
+| `agentHealthRoutes` | `/api/agent-health` | Results of `hiai-observe doctor --upload` |
 | `logsPlugin` | `/api/logs` | Log search + download |
 | `logsWsPlugin` | `/ws/logs` | Real-time log WebSocket |
 | `otlpRoutes` | `/v1` | OTLP trace/metrics/logs (JSON + protobuf) |
@@ -170,6 +171,7 @@ SvelteKit frontend. Main pages:
 | Issue Detail | `/issues/[id]` | Stack trace, breadcrumbs, resolve/ignore |
 | Uptime | `/uptime` | Monitor cards with status and uptime % |
 | Infrastructure | `/infrastructure` | Container stats, host CPU/memory/disk, GPU metrics |
+| Agent Health | `/agent-health` | Setup checks of coding agents: environments, history, changes |
 | Logs | `/logs` | Real-time stream, search, container filter |
 | Traces | `/traces` | Workflow list with filters |
 | Trace Detail | `/traces/[id]` | Waterfall timeline, token breakdown |
@@ -559,7 +561,7 @@ Data retention is configurable per-table via the admin API:
 
 - **Default**: 30 days (configurable via `RETENTION_DAYS` env var)
 - **Per-table override**: `PUT /api/admin/retention/:table` with `{ "retentionDays": N }`
-- **Tables**: events, traces, logs, container_stats, host_stats, uptime_checks, alert_history
+- **Tables**: events, traces, logs, container_stats, host_stats, uptime_checks, alert_history, agent_health_scans, agent_health_findings
 - **Cleanup worker**: Runs every 24 hours, batch-deletes in chunks of 5000 rows
 - **Manual trigger**: `POST /api/admin/cleanup` for immediate cleanup
 

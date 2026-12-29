@@ -22,6 +22,8 @@ import {
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
 const engine = findEngine() as Engine;
+// Other test files run at the same time, so this one gets a temporary folder of its own.
+process.env.TMPDIR = folder();
 
 const run = (root: string, override?: Engine | null) =>
   scan({

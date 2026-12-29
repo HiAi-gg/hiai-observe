@@ -37,9 +37,10 @@ of Codex and Claude Code on your machine:
 ```bash
 hiai-observe doctor                        # your home folder and the current project
 hiai-observe doctor --root ./project --json
+hiai-observe doctor --upload --environment dev-01   # send codes and counts to your Observe
 ```
 
-It only reads files. See [Agent Health](https://github.com/HiAi-gg/hiai-observe/blob/main/docs/agent-health.md).
+It only reads files, and only `--upload` sends something: codes, counts and keyed hashes, no names, paths or contents. See [Agent Health](https://github.com/HiAi-gg/hiai-observe/blob/main/docs/agent-health.md).
 
 ## 2. MCP server: `hiai-observe-mcp`
 

@@ -160,6 +160,8 @@ npx @hiai-gg/hiai-observe ai-cost --group-by model --json
 npx @hiai-gg/hiai-observe doctor
 ```
 
+With `--upload --environment dev-01` it sends codes and counts to Observe, without names, paths or contents. You see what changed between checks and can get an alert. See [Agent Health](docs/agent-health.md).
+
 ## What you get
 
 | Module | What it does | Similar to |
@@ -169,6 +171,7 @@ npx @hiai-gg/hiai-observe doctor
 | Uptime | HTTP, TCP, DNS, ping, gRPC and certificate checks, public status pages, badges | Uptime Kuma |
 | Logs | Live container logs, search, link from a log line to its trace | Dozzle |
 | Infrastructure | CPU, memory, disk, GPU and containers, on one or many hosts | Beszel |
+| Agent Health | Finds broken Skills, MCP settings and plugins of Codex and Claude Code, and shows what changed | |
 | Alerts | Rules for errors, AI cost in dollars, uptime and hosts; incidents, maintenance windows; Telegram, Slack, Discord, Teams, email, PagerDuty, ntfy, Gotify, Pushover, webhook | |
 
 ![Dashboard](docs/images/dashboard.png)

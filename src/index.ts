@@ -2,6 +2,7 @@ import { cors } from "@elysiajs/cors";
 import { Elysia } from "elysia";
 import { startAlertWorker, stopAlertWorker } from "./alerts/worker.js";
 import { adminBridgeRoutes } from "./api/admin-bridge.js";
+import { agentHealthRoutes } from "./api/agent-health.js";
 import { agentIngestPlugin } from "./api/agent-ingest.js";
 import { alertsRoutes } from "./api/alerts.js";
 import { authRoutes } from "./api/auth-routes.js";
@@ -200,6 +201,7 @@ const app = new Elysia()
   .use(maintenanceRoutes)
   .use(incidentsRoutes)
   .use(agentIngestPlugin)
+  .use(agentHealthRoutes)
   .use(releasesRoutes)
   .use(teamRoutes)
   .use(commentsRoutes)

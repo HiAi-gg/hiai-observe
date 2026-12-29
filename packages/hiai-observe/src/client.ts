@@ -19,6 +19,8 @@
  * ```
  */
 
+import type { Upload, UploadCoverage, UploadFinding } from "./doctor/contract.js";
+
 // ── Error class ────────────────────────────────────────────────────────────
 
 export class HiaiError extends Error {
@@ -179,13 +181,73 @@ export interface AlertCondition {
     | "token_usage"
     | "ai_cost"
     | "recovery"
-    | "cert_expiry";
+    | "cert_expiry"
+    | "agent_health";
   threshold: number;
   duration?: number;
   operator: "gt" | "lt" | "eq" | "gte" | "lte";
   consecutiveFailures?: number;
   resource?: "cpu" | "memory" | "disk";
   model?: string;
+}
+
+export type AgentHealthUpload = Upload;
+
+export interface AgentHealthCounts {
+  critical: number;
+  errors: number;
+  warnings: number;
+  info: number;
+}
+
+/**
+ * - `baseline`: the first complete scan, nothing to compare with
+ * - `compared`: compared with the scan before it
+ * - `partial`: incomplete, so it can add problems but never closes one
+ * - `no-baseline`: incomplete, and there is no complete scan yet
+ * - `late`: older than a scan that was already processed, so it changes nothing
+ */
+export type AgentHealthComparison = "baseline" | "compared" | "partial" | "no-baseline" | "late";
+
+export interface AgentHealthChanges {
+  status: AgentHealthComparison;
+  comparedTo: { id: string; scannedAt: string } | null;
+  new: number;
+  reopened: number;
+  resolved: number;
+  /** Known problems that an incomplete scan did not see. */
+  unverified: number;
+}
+
+export interface AgentHealthScan extends AgentHealthCounts {
+  id: string;
+  projectId: string;
+  environmentId: string;
+  scanId: string;
+  scopeId: string;
+  scannedAt: string;
+  receivedAt: string;
+  scannerVersion: string;
+  complete: boolean;
+  checked: number;
+  coverage: UploadCoverage[];
+  changes: AgentHealthChanges;
+}
+
+export interface AgentHealthScanDetail extends AgentHealthScan {
+  environment: string;
+  findings: Array<UploadFinding & { change: "new" | "reopened" | null }>;
+  resolvedFindings: UploadFinding[];
+}
+
+export interface AgentHealthEnvironment {
+  id: string;
+  projectId: string;
+  name: string;
+  createdAt: string;
+  latest: AgentHealthScan | null;
+  /** Open problems in what the latest scan covers. Null before its first complete scan. */
+  open: AgentHealthCounts | null;
 }
 
 export interface AlertChannel {
@@ -1209,6 +1271,41 @@ class ProjectsResource {
   }
 }
 
+class AgentHealthResource {
+  constructor(
+    private readonly fetch: FetchFn,
+    private readonly baseUrl: string,
+    private readonly apiKey: string,
+  ) {}
+
+  /** Store one summary. Sending the same one again changes nothing. */
+  upload(summary: AgentHealthUpload): Promise<{ id: string; duplicate: boolean }> {
+    const path = "/api/agent-health/scans";
+    return request(this.fetch, this.baseUrl, this.apiKey, "POST", path, summary);
+  }
+
+  /** Environments with their latest scan */
+  environments(params?: PaginationParams): Promise<PaginatedResponse<AgentHealthEnvironment>> {
+    const path = "/api/agent-health/environments";
+    return request(this.fetch, this.baseUrl, this.apiKey, "GET", path, undefined, { ...params });
+  }
+
+  /** Scans of an environment, newest first */
+  scans(
+    environmentId: string,
+    params?: PaginationParams & { from?: string; to?: string },
+  ): Promise<PaginatedResponse<AgentHealthScan>> {
+    const path = `/api/agent-health/environments/${environmentId}/scans`;
+    return request(this.fetch, this.baseUrl, this.apiKey, "GET", path, undefined, { ...params });
+  }
+
+  /** One scan with its findings and changes */
+  scan(id: string): Promise<AgentHealthScanDetail> {
+    const path = `/api/agent-health/scans/${id}`;
+    return request(this.fetch, this.baseUrl, this.apiKey, "GET", path);
+  }
+}
+
 class DashboardResource {
   constructor(
     private readonly fetch: FetchFn,
@@ -1284,6 +1381,8 @@ export class HiaiClient {
   readonly projects: ProjectsResource;
   /** Aggregated dashboard */
   readonly dashboard: DashboardResource;
+  /** Setup checks of coding agents */
+  readonly agentHealth: AgentHealthResource;
 
   constructor(options: HiaiClientOptions) {
     this.fetch = options.fetch ?? globalThis.fetch;
@@ -1305,6 +1404,7 @@ export class HiaiClient {
     this.search = new SearchResource(this.fetch, this.baseUrl, this.apiKey);
     this.projects = new ProjectsResource(this.fetch, this.baseUrl, this.apiKey);
     this.dashboard = new DashboardResource(this.fetch, this.baseUrl, this.apiKey);
+    this.agentHealth = new AgentHealthResource(this.fetch, this.baseUrl, this.apiKey);
   }
 
   /** Get the OpenAPI spec from the server */

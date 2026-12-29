@@ -61,6 +61,7 @@ export async function dispatchAlert(
             ? "down"
             : "triggered",
     monitorId: result.monitorId,
+    findingIds: result.findingIds,
     result,
   };
   // Persist the observation before contacting any external service. No targets,

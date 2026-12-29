@@ -254,7 +254,14 @@ export const DOCTOR_CODES: Record<string, { explanation: string; action: string 
     explanation: "SKILL.md has a second frontmatter block.",
     action: "Keep one block.",
   },
+  "DOC-8001": {
+    explanation: "The plugin's hooks file is not valid.",
+    action: "Correct hooks.json.",
+  },
 };
+
+/** Stands in an upload for a Doctor code that this version does not know. */
+export const UNKNOWN_CODE = "DOC-0000";
 
 export const UNKNOWN_DOCTOR_CODE = {
   explanation: "Agent Plugins Doctor reported a problem.",

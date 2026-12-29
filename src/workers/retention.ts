@@ -23,6 +23,9 @@ const TABLE_DEFS: Array<{ tableName: string; timeColumn: string }> = [
   { tableName: "host_stats", timeColumn: "collected_at" },
   { tableName: "uptime_checks", timeColumn: "checked_at" },
   { tableName: "alert_history", timeColumn: "triggered_at" },
+  { tableName: "agent_health_scans", timeColumn: "scanned_at" },
+  // Only fixed problems have this time. Open ones and the baseline are kept.
+  { tableName: "agent_health_findings", timeColumn: "resolved_at" },
 ];
 
 export interface CleanupResult {

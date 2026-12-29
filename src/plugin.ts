@@ -137,6 +137,7 @@ export const hiaiObservePlugin: HiAiPlugin = {
         { label: "Containers", href: "/observe/infrastructure", icon: "Container" },
         { label: "Host Metrics", href: "/observe/infrastructure/host", icon: "Cpu" },
         { label: "GPU", href: "/observe/infrastructure/gpu", icon: "Layers" },
+        { label: "Agent Health", href: "/observe/agent-health", icon: "Stethoscope" },
       ],
     },
     {

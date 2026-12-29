@@ -57,6 +57,13 @@
       "when": 1798000000000,
       "tag": "0007_ingest_keys_and_event_traces",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798498397996,
+      "tag": "0009_agent_health",
+      "breakpoints": true
     }
   ]
 }

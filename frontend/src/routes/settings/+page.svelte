@@ -84,6 +84,7 @@ const METRICS: Record<
   ai_cost: { label: "AI cost", unit: "USD", threshold: 5, duration: 86_400 },
   token_usage: { label: "AI tokens", unit: "tokens", threshold: 1_000_000, duration: 86_400 },
   uptime_missing: { label: "Missed check intervals", unit: "intervals", threshold: 2 },
+  agent_health: { label: "New Agent Health errors", unit: "errors", threshold: 1 },
   uptime_down: { label: "Failed uptime checks in a row", unit: "checks", threshold: 3 },
   cpu: {
     label: "CPU usage",
@@ -119,11 +120,12 @@ const metric = $derived.by(() => {
 function selectMetric() {
   newAlertThreshold = metric.threshold;
   newAlertDuration = metric.duration ?? 300;
-  newAlertOperator = newAlertMetric.startsWith("uptime_")
-    ? "gte"
-    : newAlertMetric === "trace_count"
-      ? "lt"
-      : "gt";
+  newAlertOperator =
+    newAlertMetric.startsWith("uptime_") || newAlertMetric === "agent_health"
+      ? "gte"
+      : newAlertMetric === "trace_count"
+        ? "lt"
+        : "gt";
 }
 
 function describeCondition({
@@ -500,7 +502,7 @@ $effect(() => {
               {#if !projectId}<p class="text-xs">{projects.find((project) => project.id === alert.projectId)?.name}</p>{/if}
               <p class="text-xs text-[var(--muted-foreground)]">
                 {describeCondition(alert.condition)}
-                &middot; {alert.channels?.length ? "History + " + alert.channels.map((c) => c.type).join(", ") : "History + enabled project channels"}
+                &middot; {alert.channels?.length ? "History + " + alert.channels.map((c) => c.type).join(", ") : "History + enabled project channels"}{alert.isActive ? "" : " · off"}
               </p>
             </div>
             <div class="flex items-center gap-2">

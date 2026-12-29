@@ -4,7 +4,9 @@
  * Served as a public JSON endpoint at GET /api/openapi.json (no auth required).
  */
 import { Elysia } from "elysia";
+import { z } from "zod";
 import packageJson from "../../package.json";
+import { uploadSchema } from "../../packages/hiai-observe/src/doctor/contract.js";
 
 function buildSchemas(): Record<string, unknown> {
   return {
@@ -155,6 +157,7 @@ function buildSchemas(): Record<string, unknown> {
             "ai_cost",
             "recovery",
             "cert_expiry",
+            "agent_health",
           ],
         },
         threshold: { type: "number" },
@@ -185,6 +188,44 @@ function buildSchemas(): Record<string, unknown> {
           ],
         },
         target: { type: "string" },
+      },
+    },
+    AgentHealthUpload: z.toJSONSchema(uploadSchema, { target: "openapi-3.0" }),
+    AgentHealthScan: {
+      type: "object",
+      properties: {
+        id: { type: "string", format: "uuid" },
+        projectId: { type: "string", format: "uuid" },
+        environmentId: { type: "string", format: "uuid" },
+        environment: { type: "string" },
+        scanId: { type: "string", format: "uuid" },
+        scopeId: { type: "string" },
+        scannedAt: { type: "string", format: "date-time" },
+        receivedAt: { type: "string", format: "date-time" },
+        scannerVersion: { type: "string" },
+        complete: { type: "boolean" },
+        checked: { type: "integer" },
+        critical: { type: "integer" },
+        errors: { type: "integer" },
+        warnings: { type: "integer" },
+        info: { type: "integer" },
+        coverage: { type: "array", items: { type: "object" } },
+        changes: {
+          type: "object",
+          properties: {
+            status: {
+              type: "string",
+              enum: ["baseline", "compared", "partial", "no-baseline", "late"],
+            },
+            comparedTo: { type: "object", nullable: true },
+            new: { type: "integer" },
+            reopened: { type: "integer" },
+            resolved: { type: "integer" },
+            unverified: { type: "integer" },
+          },
+        },
+        findings: { type: "array", items: { type: "object" } },
+        resolvedFindings: { type: "array", items: { type: "object" } },
       },
     },
     Alert: {
@@ -1969,6 +2010,72 @@ function buildPaths(): Record<string, unknown> {
     // Lightweight multi-host monitoring agent endpoint. Receives host, container,
     // and GPU telemetry batches from remote agents.
     // See src/api/agent-ingest.ts.
+    "/api/agent-health/scans": {
+      post: {
+        tags: ["Agent Health"],
+        summary: "Store one summary of `hiai-observe doctor`",
+        description:
+          "The project comes from the key. Sending the same summary again changes nothing. " +
+          "Unknown fields, unknown codes and wrong counts are rejected. At most 256 KB and " +
+          "60 requests per minute and key.",
+        parameters: [queryUuid("projectId")],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": { schema: { $ref: "#/components/schemas/AgentHealthUpload" } },
+          },
+        },
+        responses: {
+          200: { description: "Already stored with the same content" },
+          201: { description: "Stored" },
+          400: { description: "Does not match the contract. `at` lists the fields" },
+          409: { description: "This scanId exists with other content" },
+          413: { description: "Larger than 256 KB" },
+          503: { description: "Not stored, safe to send again" },
+        },
+      },
+    },
+    "/api/agent-health/scans/{id}": {
+      get: {
+        tags: ["Agent Health"],
+        summary: "One scan with its findings and changes",
+        parameters: [pathUuid],
+        responses: {
+          200: {
+            description: "Scan",
+            content: {
+              "application/json": { schema: { $ref: "#/components/schemas/AgentHealthScan" } },
+            },
+          },
+          404: { description: "Not found in this project" },
+        },
+      },
+    },
+    "/api/agent-health/environments": {
+      get: {
+        tags: ["Agent Health"],
+        summary: "Environments with their latest scan and open problems",
+        parameters: [queryUuid("projectId"), queryStr("limit"), queryStr("offset")],
+        responses: { 200: { description: "Environments" } },
+      },
+    },
+    "/api/agent-health/environments/{id}/scans": {
+      get: {
+        tags: ["Agent Health"],
+        summary: "Scans of an environment, newest first",
+        parameters: [
+          pathUuid,
+          param("from", "query", { type: "string", format: "date-time" }),
+          param("to", "query", { type: "string", format: "date-time" }),
+          queryStr("limit"),
+          queryStr("offset"),
+        ],
+        responses: {
+          200: { description: "Scans without findings" },
+          404: { description: "Not found in this project" },
+        },
+      },
+    },
     "/api/agent/ingest": {
       post: {
         tags: ["Agent Ingest"],
@@ -2597,6 +2704,7 @@ export function buildSpec() {
       { name: "Events", description: "Individual error events" },
       { name: "Monitors", description: "Uptime monitoring" },
       { name: "Alerts", description: "Alert rules and history" },
+      { name: "Agent Health", description: "Setup checks of coding agents" },
       { name: "Traces", description: "Distributed traces and workflows" },
       { name: "Logs", description: "Container log search" },
       { name: "Dashboard", description: "Aggregated dashboard data" },

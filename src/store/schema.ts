@@ -15,6 +15,12 @@ import {
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
+import type { AgentHealthChanges } from "../../packages/hiai-observe/src/client.js";
+import type {
+  UploadCoverage,
+  UploadFinding,
+} from "../../packages/hiai-observe/src/doctor/contract.js";
+import type { Client, Component, Severity } from "../../packages/hiai-observe/src/doctor/types.js";
 
 export const projects = pgTable(
   "projects",
@@ -582,6 +588,115 @@ export const hostInfo = pgTable(
     collectedAt: timestamp("collected_at").defaultNow().notNull(),
   },
   (t) => [index("host_info_host_idx").on(t.hostId)],
+);
+
+// ── Agent Health: summaries of `hiai-observe doctor` ─────────────────────
+// Codes, counts and keyed hashes only. See docs/agent-health.md.
+
+export const agentHealthEnvironments = pgTable(
+  "agent_health_environments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .references(() => projects.id, { onDelete: "cascade" })
+      .notNull(),
+    name: text("name").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex("agent_health_environments_name_idx").on(t.projectId, t.name)],
+);
+
+/**
+ * Scans that may be compared: same environment, folders and requested areas.
+ * It outlives its scans, so that cleanup does not lose the baseline.
+ */
+export const agentHealthSeries = pgTable(
+  "agent_health_series",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    environmentId: uuid("environment_id")
+      .references(() => agentHealthEnvironments.id, { onDelete: "cascade" })
+      .notNull(),
+    scopeId: text("scope_id").notNull(),
+    /** Requested areas, such as "mcp+plugin+skill". */
+    areas: text("areas").notNull(),
+    baselineAt: timestamp("baseline_at"),
+    /** The newest scan that was compared. Older ones that arrive later change nothing. */
+    lastScanId: uuid("last_scan_id"),
+    lastScannedAt: timestamp("last_scanned_at"),
+  },
+  (t) => [uniqueIndex("agent_health_series_key_idx").on(t.environmentId, t.scopeId, t.areas)],
+);
+
+/** Fingerprints that a scan opened, and problems that it closed. */
+export interface AgentHealthChangedFindings {
+  new: string[];
+  reopened: string[];
+  resolved: UploadFinding[];
+}
+
+export const agentHealthScans = pgTable(
+  "agent_health_scans",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .references(() => projects.id, { onDelete: "cascade" })
+      .notNull(),
+    environmentId: uuid("environment_id")
+      .references(() => agentHealthEnvironments.id, { onDelete: "cascade" })
+      .notNull(),
+    seriesId: uuid("series_id")
+      .references(() => agentHealthSeries.id, { onDelete: "cascade" })
+      .notNull(),
+    /** Chosen by the scanner, so it is unique only inside a project. */
+    scanId: uuid("scan_id").notNull(),
+    contentHash: text("content_hash").notNull(),
+    scannedAt: timestamp("scanned_at").notNull(),
+    receivedAt: timestamp("received_at").defaultNow().notNull(),
+    scannerVersion: text("scanner_version").notNull(),
+    complete: boolean("complete").notNull(),
+    checked: integer("checked").notNull(),
+    critical: integer("critical").notNull(),
+    errors: integer("errors").notNull(),
+    warnings: integer("warnings").notNull(),
+    info: integer("info").notNull(),
+    coverage: jsonb("coverage").$type<UploadCoverage[]>().notNull(),
+    findings: jsonb("findings").$type<UploadFinding[]>().notNull(),
+    changes: jsonb("changes").$type<AgentHealthChanges>().notNull(),
+    changedFindings: jsonb("changed_findings").$type<AgentHealthChangedFindings>().notNull(),
+  },
+  (t) => [
+    uniqueIndex("agent_health_scans_scan_idx").on(t.projectId, t.scanId),
+    index("agent_health_scans_environment_time_idx").on(t.environmentId, t.scannedAt),
+    index("agent_health_scans_time_idx").on(t.scannedAt),
+  ],
+);
+
+/** Current state of every problem in a series. */
+export const agentHealthFindings = pgTable(
+  "agent_health_findings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    seriesId: uuid("series_id")
+      .references(() => agentHealthSeries.id, { onDelete: "cascade" })
+      .notNull(),
+    fingerprint: text("fingerprint").notNull(),
+    code: text("code").notNull(),
+    severity: text("severity").$type<Severity>().notNull(),
+    client: text("client").$type<Client>().notNull(),
+    component: text("component").$type<Component>().notNull(),
+    /** Known since the first complete scan, and never fixed since. */
+    baseline: boolean("baseline").notNull(),
+    /** When Observe learned that the problem is there, again if it came back. */
+    openedAt: timestamp("opened_at").notNull(),
+    resolvedAt: timestamp("resolved_at"),
+    /** Alert rules that have reported this opening. */
+    alertedBy: uuid("alerted_by").array().notNull().default([]),
+  },
+  (t) => [
+    uniqueIndex("agent_health_findings_key_idx").on(t.seriesId, t.fingerprint),
+    index("agent_health_findings_resolved_idx").on(t.resolvedAt),
+  ],
 );
 
 export type LogEntry = typeof logs.$inferSelect;

@@ -122,6 +122,7 @@ export const alertsRoutes = new Elysia({ prefix: "/api/alerts" })
         "ai_cost",
         "recovery",
         "cert_expiry",
+        "agent_health",
       ] as const;
       if (
         !ALLOWED_CONDITION_TYPES.includes(
@@ -179,6 +180,7 @@ export const alertsRoutes = new Elysia({ prefix: "/api/alerts" })
             t.Literal("ai_cost"),
             t.Literal("recovery"),
             t.Literal("cert_expiry"),
+            t.Literal("agent_health"),
           ]),
           threshold: t.Number(),
           duration: t.Optional(t.Number()),
@@ -290,6 +292,7 @@ export const alertsRoutes = new Elysia({ prefix: "/api/alerts" })
               t.Literal("ai_cost"),
               t.Literal("recovery"),
               t.Literal("cert_expiry"),
+              t.Literal("agent_health"),
             ]),
             threshold: t.Number(),
             operator: t.Optional(

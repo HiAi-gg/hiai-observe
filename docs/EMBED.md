@@ -15,7 +15,7 @@ It declares:
 
 ## Overview
 
-HiAi Observe bundles error tracking (Sentry-compatible), uptime monitoring, public status pages, Docker/host/GPU infrastructure stats, real-time log streaming, and AI/LLM tracing on port **8001**.
+HiAi Observe bundles error tracking (Sentry-compatible), uptime monitoring, public status pages, Docker/host/GPU infrastructure stats, real-time log streaming, AI/LLM tracing, and setup checks of coding agents on port **8001**.
 
 **Base URL:** `http://localhost:8001`
 

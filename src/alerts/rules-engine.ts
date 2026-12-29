@@ -12,6 +12,7 @@ import { logger } from "../lib/logger.js";
 import { getTokenUsage } from "../mastra/token-aggregator.js";
 import { db } from "../store/db.js";
 import { events, maintenanceWindows, traces } from "../store/schema.js";
+import { describeFindings, unreportedFindings } from "./agent-health.js";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -25,7 +26,8 @@ export type AlertConditionType =
   | "token_usage"
   | "ai_cost"
   | "recovery"
-  | "cert_expiry";
+  | "cert_expiry"
+  | "agent_health";
 
 export type ComparisonOperator = "gt" | "lt" | "eq" | "gte" | "lte";
 
@@ -43,6 +45,7 @@ export const AlertConditionSchema = z.object({
     "ai_cost",
     "recovery",
     "cert_expiry",
+    "agent_health",
   ]),
   threshold: z.number(),
   duration: z.number().optional(),
@@ -96,6 +99,8 @@ export interface AlertEvaluationResult {
   message: string;
   monitorId?: string;
   recovered?: boolean;
+  /** Agent Health problems that this alert reports. */
+  findingIds?: string[];
 }
 
 // ─── Comparison Helpers ────────────────────────────────────────────────────────
@@ -411,6 +416,17 @@ export async function checkCondition(
       };
     case "cert_expiry":
       return evaluateCertExpiry(condition, projectId);
+    case "agent_health": {
+      const findings = await unreportedFindings(rule.id, projectId);
+      const { total, message } = describeFindings(findings);
+      return {
+        triggered: total > 0 && compare(total, condition.operator, condition.threshold),
+        currentValue: total,
+        threshold: condition.threshold,
+        message,
+        findingIds: findings.map(({ id }) => id),
+      };
+    }
     default:
       return {
         triggered: false,

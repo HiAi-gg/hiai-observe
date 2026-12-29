@@ -55,17 +55,18 @@ Authentication: Bearer token or Basic auth (`apikey:`) in `Authorization` header
 
 ### Embed & Static Assets
 28. [Embed (Wave 4 OBS2.4)](#embed-wave-4-obs24)
-29. [Source Maps (B.7)](#source-maps-b7)
-30. [Badges (B.8)](#badges-b8)
+29. [Agent Health](#agent-health)
+30. [Source Maps (B.7)](#source-maps-b7)
+31. [Badges (B.8)](#badges-b8)
 
 ### Custom Rules
-31. [Fingerprint Rules (B.9)](#fingerprint-rules-b9)
-32. [Subscribers (B.10)](#subscribers-b10)
-33. [Logs Download (Wave 5 W5.4)](#logs-download-wave-5-w54)
+32. [Fingerprint Rules (B.9)](#fingerprint-rules-b9)
+33. [Subscribers (B.10)](#subscribers-b10)
+34. [Logs Download (Wave 5 W5.4)](#logs-download-wave-5-w54)
 
 ### API Metadata
-34. [Model Context Protocol](#model-context-protocol)
-35. [OpenAPI Specification](#openapi-specification)
+35. [Model Context Protocol](#model-context-protocol)
+36. [OpenAPI Specification](#openapi-specification)
 
 ---
 
@@ -1235,9 +1236,11 @@ Create alert rule.
 }
 ```
 
-Condition types: `error_rate`, `uptime_down`, `uptime_missing`, `resource_threshold`, `trace_count`, `trace_error`, `token_usage`, `ai_cost`, `recovery`, `cert_expiry`
+Condition types: `error_rate`, `uptime_down`, `uptime_missing`, `resource_threshold`, `trace_count`, `trace_error`, `token_usage`, `ai_cost`, `recovery`, `cert_expiry`, `agent_health`
 
 `ai_cost` compares the estimated cost in USD, `token_usage` the number of tokens. Both count the last `duration` seconds and accept an optional `model`.
+
+`agent_health` counts errors that are new since the last complete check and not yet reported. See [Agent Health](#agent-health).
 
 Operators: `gt`, `lt`, `eq`, `gte`, `lte`
 Channel types: `telegram`, `discord`, `email`
@@ -1692,7 +1695,7 @@ Set retention days for a specific table.
 { "retentionDays": 90 }
 ```
 
-**Valid tables:** `events`, `traces`, `logs`, `container_stats`, `host_stats`, `uptime_checks`, `alert_history`
+**Valid tables:** `events`, `traces`, `logs`, `container_stats`, `host_stats`, `uptime_checks`, `alert_history`, `agent_health_scans`, `agent_health_findings`
 
 **Response (200):**
 ```json
@@ -1724,7 +1727,7 @@ curl -X POST http://localhost:8001/api/admin/cleanup \
 
 ### GET /api/admin/storage
 
-Per-table on-disk size for every table the retention worker manages (`events`, `traces`, `logs`, `container_stats`, `host_stats`, `uptime_checks`, `alert_history`). Computed via `pg_total_relation_size()` for each table and summed for `totalBytes` / `totalHuman`.
+Per-table on-disk size for every table the retention worker manages (`events`, `traces`, `logs`, `container_stats`, `host_stats`, `uptime_checks`, `alert_history`, `agent_health_scans`, `agent_health_findings`). Computed via `pg_total_relation_size()` for each table and summed for `totalBytes` / `totalHuman`.
 
 **Auth:** Admin API key
 
@@ -3175,6 +3178,38 @@ curl -X POST http://localhost:8001/api/agent/ingest \
     ]
   }'
 ```
+
+---
+
+## Agent Health
+
+Results of `hiai-observe doctor --upload`. See [Agent Health](agent-health.md) for the meaning. All routes need a project key or an admin key, and show only the project of the key.
+
+### POST /api/agent-health/scans
+
+Stores one summary. The body is `AgentHealthUpload` in the [OpenAPI specification](#openapi-specification). At most 256 KB, 1000 findings and 60 requests per minute and key. An admin key also needs `?projectId=`.
+
+| Status | Meaning |
+|---|---|
+| 201 | Stored: `{ "id": "...", "duplicate": false }` |
+| 200 | The same summary was already stored: `"duplicate": true` |
+| 400 | Outside the contract. `at` lists the fields, never their values |
+| 409 | The `scanId` exists in this project with other content |
+| 413, 415 | Too large, or an unknown encoding |
+| 429 | Too many requests |
+| 503 | Not stored. Send it again |
+
+### GET /api/agent-health/environments
+
+`limit` (up to 200), `offset`. Returns `{ data, total, limit, offset }`. Each environment has `latest`, its newest check, and `open`, its open problems. `open` is `null` until there is a baseline.
+
+### GET /api/agent-health/environments/:id/scans
+
+`from`, `to` (ISO 8601), `limit`, `offset`. Newest first, without findings.
+
+### GET /api/agent-health/scans/:id
+
+One check with `coverage`, `findings` (`change` is `new`, `reopened` or `null`), `resolvedFindings` and `changes`. `changes.status` is `baseline`, `compared`, `partial`, `no-baseline` or `late`.
 
 ---
 

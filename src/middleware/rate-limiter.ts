@@ -59,9 +59,12 @@ function getKeyLimitForPath(path: string): RateLimitConfig {
 }
 
 /** Collapse IDs so Redis keys cannot grow without bound. */
-function pathBucket(path: string): string {
+export function pathBucket(path: string): string {
   // Sentry DSNs may carry any number, which must not open a new bucket each time.
   if (isSentryIngestPath(path)) return path.replace(/^\/api\/[^/]+/, "/api/:id");
+  // Heartbeat tokens are secrets and must not be stored in Redis keys or open a bucket per guess.
+  if (path === "/api/heartbeat" || path.startsWith("/api/heartbeat/"))
+    return "/api/heartbeat/:token";
   return path.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, ":id");
 }
 

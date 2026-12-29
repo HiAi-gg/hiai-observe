@@ -769,6 +769,8 @@ export interface Monitor {
   port?: number | null;
   tls?: boolean;
   serviceName?: string | null;
+  heartbeatGraceSeconds?: number | null;
+  lastHeartbeatAt?: string | null;
   createdAt: string;
   updatedAt?: string | null;
   uptime24h?: number;
@@ -1443,10 +1445,11 @@ export async function getMonitor(id: string) {
 
 export async function createMonitor(data: {
   name: string;
-  url: string;
+  url?: string;
   type?: string;
   group?: string;
   interval_seconds?: number;
+  grace_seconds?: number;
   project_id: string;
   method?: string;
   headers?: Record<string, string>;
@@ -1461,7 +1464,7 @@ export async function createMonitor(data: {
   dns_expected_value?: string;
   dns_resolver?: string;
 }) {
-  return apiFetch<{ monitor: Monitor }>("/api/monitors", {
+  return apiFetch<{ monitor: Monitor; heartbeatUrl?: string }>("/api/monitors", {
     method: "POST",
     body: JSON.stringify(data),
   });

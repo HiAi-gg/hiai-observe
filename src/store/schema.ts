@@ -226,12 +226,17 @@ export const uptimeMonitors = pgTable(
     port: integer("port"),
     tls: boolean("tls").default(false),
     serviceName: text("service_name"),
+    // Heartbeat check config
+    heartbeatTokenHash: text("heartbeat_token_hash"),
+    heartbeatGraceSeconds: integer("heartbeat_grace_seconds"),
+    lastHeartbeatAt: timestamp("last_heartbeat_at"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at"),
   },
   (t) => [
     index("uptime_monitors_project_idx").on(t.projectId),
     index("uptime_monitors_group_idx").on(t.projectId, t.monitorGroup),
+    uniqueIndex("uptime_monitors_heartbeat_token_hash_idx").on(t.heartbeatTokenHash),
   ],
 );
 

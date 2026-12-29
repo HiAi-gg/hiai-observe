@@ -21,7 +21,7 @@ import { logsPlugin } from "./api/logs.js";
 import { logsWsPlugin } from "./api/logs-ws.js";
 import { maintenanceRoutes } from "./api/maintenance.js";
 import { mcpRoutes } from "./api/mcp.js";
-import { monitorsPlugin } from "./api/monitors.js";
+import { heartbeatPlugin, monitorsPlugin } from "./api/monitors.js";
 import { notificationsRoutes } from "./api/notifications.js";
 import { otlpRoutes } from "./api/otlp.js";
 import { projectsRoutes } from "./api/projects.js";
@@ -178,6 +178,7 @@ const app = new Elysia()
   .use(issuesPlugin)
   .use(eventsPlugin)
   .use(monitorsPlugin)
+  .use(heartbeatPlugin)
   .use(statusPagePlugin)
   .use(statusPageHtmlRoutes)
   .use(embedRoutes)

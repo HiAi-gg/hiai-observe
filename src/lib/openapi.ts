@@ -112,13 +112,14 @@ function buildSchemas(): Record<string, unknown> {
     },
     MonitorCreate: {
       type: "object",
-      required: ["name", "url", "project_id"],
+      required: ["name", "project_id"],
       properties: {
         name: { type: "string", minLength: 1 },
         url: { type: "string", format: "uri" },
         type: { type: "string" },
         group: { type: "string" },
         interval_seconds: { type: "integer", minimum: 10 },
+        grace_seconds: { type: "integer", minimum: 0 },
         project_id: { type: "string" },
         method: { type: "string" },
         headers: { type: "object", additionalProperties: { type: "string" } },
@@ -134,6 +135,7 @@ function buildSchemas(): Record<string, unknown> {
         name: { type: "string" },
         url: { type: "string", format: "uri" },
         interval_seconds: { type: "integer", minimum: 10 },
+        grace_seconds: { type: "integer", minimum: 0 },
         active: { type: "boolean" },
         method: { type: "string" },
         ignore_ssl: { type: "boolean" },
@@ -859,6 +861,28 @@ function buildPaths(): Record<string, unknown> {
           param("to", "query", { type: "string", format: "date-time" }),
         ],
         responses: { 200: { description: "Check history" } },
+      },
+    },
+    "/api/heartbeat/{token}": {
+      get: {
+        tags: ["Monitors"],
+        summary: "Record a heartbeat check-in",
+        security: [],
+        parameters: [param("token", "path", { type: "string" }, true)],
+        responses: {
+          200: { description: "Heartbeat recorded" },
+          404: { description: "Unknown or inactive heartbeat address" },
+        },
+      },
+      post: {
+        tags: ["Monitors"],
+        summary: "Record a heartbeat check-in",
+        security: [],
+        parameters: [param("token", "path", { type: "string" }, true)],
+        responses: {
+          200: { description: "Heartbeat recorded" },
+          404: { description: "Unknown or inactive heartbeat address" },
+        },
       },
     },
 

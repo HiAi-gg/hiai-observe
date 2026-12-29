@@ -46,6 +46,7 @@ export const PUBLIC_PREFIXES = [
   "/embed",
   "/api/subscribers/public",
   "/api/badges",
+  "/api/heartbeat",
   "/v1/traces",
   "/v1/metrics",
   "/v1/logs",

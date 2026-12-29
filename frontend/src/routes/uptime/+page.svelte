@@ -22,6 +22,9 @@ let newUrl = $state("");
 let newType = $state("http");
 let newGroup = $state("");
 let newInterval = $state(60);
+let newGrace = $state(60);
+let createdHeartbeat = $state<{ name: string; url: string } | null>(null);
+let copiedHeartbeat = $state(false);
 let newMethod = $state("GET");
 let newHeaders = $state("");
 let newBody = $state("");
@@ -89,8 +92,9 @@ async function load() {
 }
 
 async function handleAddMonitor() {
-  if (!newName || !newUrl) {
-    addError = "Name and URL are required";
+  const isHeartbeat = newType === "heartbeat";
+  if (!newName || (!isHeartbeat && !newUrl)) {
+    addError = isHeartbeat ? "Name is required" : "Name and URL are required";
     return;
   }
   try {
@@ -109,12 +113,13 @@ async function handleAddMonitor() {
 
     const projectId = currentProject.current;
 
-    await createMonitor({
+    const created = await createMonitor({
       name: newName,
-      url: newUrl,
+      url: isHeartbeat ? undefined : newUrl,
       type: newType,
       group: newGroup || undefined,
       interval_seconds: newInterval,
+      grace_seconds: isHeartbeat ? newGrace : undefined,
       project_id: projectId,
       method: newType === "http" ? newMethod : undefined,
       headers: newType === "http" ? parsedHeaders : undefined,
@@ -129,11 +134,17 @@ async function handleAddMonitor() {
       dns_resolver: newType === "dns" && newDnsResolver ? newDnsResolver : undefined,
     });
 
+    if (created.heartbeatUrl) {
+      createdHeartbeat = { name: created.monitor.name, url: created.heartbeatUrl };
+      copiedHeartbeat = false;
+    }
+
     newName = "";
     newUrl = "";
     newType = "http";
     newGroup = "";
     newInterval = 60;
+    newGrace = 60;
     newMethod = "GET";
     newHeaders = "";
     newBody = "";
@@ -278,6 +289,39 @@ function sparklinePath(data: number[]): string {
     </div>
   {/if}
 
+  {#if createdHeartbeat}
+    {const hb = $derived(createdHeartbeat)}
+    <div class="rounded-lg border border-[var(--primary)]/40 bg-[var(--card)] p-4 text-sm space-y-2">
+      <div class="flex items-center justify-between gap-2">
+        <p class="font-medium text-[var(--foreground)]">Heartbeat address for "{hb.name}"</p>
+        <button
+          type="button"
+          aria-label="Dismiss heartbeat address"
+          onclick={() => { createdHeartbeat = null; }}
+          class="rounded px-2 py-1 text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+        >
+          Dismiss
+        </button>
+      </div>
+      <p class="text-xs text-[var(--muted-foreground)]">
+        Call this secret address (GET or POST) when your job finishes. Save it now — it is only shown once.
+      </p>
+      <div class="flex flex-wrap items-center gap-2">
+        <code class="min-w-0 flex-1 break-all rounded border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs text-[var(--foreground)]">{hb.url}</code>
+        <button
+          type="button"
+          onclick={async () => {
+            await navigator.clipboard.writeText(hb.url);
+            copiedHeartbeat = true;
+          }}
+          class="rounded-lg border border-[var(--border)] px-3 py-2 text-xs font-medium text-[var(--foreground)] hover:bg-[var(--background)] transition-colors"
+        >
+          {copiedHeartbeat ? "Copied" : "Copy address"}
+        </button>
+      </div>
+    </div>
+  {/if}
+
   {#if loading}
     <div class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
       {#each Array(3) as _, i (i)}
@@ -311,7 +355,11 @@ function sparklinePath(data: number[]): string {
               <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
             </button>
           </div>
-          <p class="mt-1 truncate text-xs text-[var(--muted-foreground)]">{monitor.url}</p>
+          <p class="mt-1 truncate text-xs text-[var(--muted-foreground)]">
+            {monitor.type === "heartbeat"
+              ? `Heartbeat · every ${monitor.intervalSeconds}s (+${monitor.heartbeatGraceSeconds ?? 60}s grace)`
+              : monitor.url}
+          </p>
 
           {#if certWarn}
             <div class="mt-2 rounded bg-[color-mix(in_oklch,var(--warning)_18%,transparent)] px-2 py-1 text-xs text-[var(--warning)]">
@@ -378,11 +426,6 @@ function sparklinePath(data: number[]): string {
             <input id="field-new-name" type="text" bind:value={newName} required placeholder="My Service" class="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none" />
           </div>
 
-          <div>
-            <label for="field-new-url" class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">URL / Endpoint</label>
-            <input id="field-new-url" type="url" bind:value={newUrl} required placeholder="https://example.com" class="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none" />
-          </div>
-
           <div class="grid grid-cols-2 gap-4">
             <div>
               <label for="field-new-type" class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">Type</label>
@@ -391,13 +434,29 @@ function sparklinePath(data: number[]): string {
                 <option value="tcp">TCP</option>
                 <option value="dns">DNS</option>
                 <option value="ping">PING</option>
+                <option value="heartbeat">Heartbeat</option>
               </select>
             </div>
             <div>
-              <label for="field-new-interval" class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">Interval (seconds)</label>
+              <label for="field-new-interval" class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">
+                {newType === "heartbeat" ? "Expected Interval (seconds)" : "Interval (seconds)"}
+              </label>
               <input id="field-new-interval" type="number" bind:value={newInterval} min="10" required class="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none" />
             </div>
           </div>
+
+          {#if newType === "heartbeat"}
+            <div>
+              <label for="field-new-grace" class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">Grace Period (seconds)</label>
+              <input id="field-new-grace" type="number" bind:value={newGrace} min="0" required class="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none" />
+              <p class="mt-1 text-xs text-[var(--muted-foreground)]">Observe creates a secret address for your cron job or backup to call.</p>
+            </div>
+          {:else}
+            <div>
+              <label for="field-new-url" class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">URL / Endpoint</label>
+              <input id="field-new-url" type="url" bind:value={newUrl} required placeholder="https://example.com" class="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm focus:border-[var(--primary)] focus:outline-none" />
+            </div>
+          {/if}
 
           <div>
             <label for="field-new-group" class="block text-xs font-medium text-[var(--muted-foreground)] mb-1">Group (Optional)</label>

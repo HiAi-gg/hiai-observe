@@ -378,6 +378,17 @@ export function getLogsDownloadUrl(params: {
   return apiUrl(`/api/export/logs?${qs}`);
 }
 
+/** The export covers this many days back from now. The buttons say so. */
+export const EXPORT_DAYS = 7;
+
+export function getExportUrl(kind: "issues" | "traces", now: Date = new Date()): string {
+  const qs = withProject(new URLSearchParams());
+  qs.set("format", "csv");
+  qs.set("from", new Date(now.getTime() - EXPORT_DAYS * 86_400_000).toISOString());
+  qs.set("to", now.toISOString());
+  return apiUrl(`/api/export/${kind}?${qs}`);
+}
+
 /** Input + output tokens of a span; exporters name the attributes differently. */
 export function spanTokens(attributes: Record<string, unknown> | null | undefined): number {
   const count = (name: string) =>

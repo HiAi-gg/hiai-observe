@@ -3,18 +3,10 @@
  * (the `postgres` client) — no drizzle-kit (a devDependency) and no network.
  *
  * Applies every `drizzle/*.sql` file in filename order, tracking applied files
- * in a `_migrations` table so each runs once. The SQL files are idempotent
- * (CREATE TABLE / ADD COLUMN ... IF NOT EXISTS), so this is safe to re-run.
- *
- * Each statement is run individually (split on `;`) and outside a transaction,
- * because 0001 uses `CREATE INDEX CONCURRENTLY`, which cannot run inside a
- * transaction block. The files are plain DDL (no functions / dollar-quoting),
- * so splitting on `;` is safe.
- *
- * NOTE: we apply the files directly rather than via the drizzle-orm journal
- * migrator because drizzle/meta/_journal.json only registers 0000_initial,
- * while 0001–0006 were hand-written — the journal migrator would silently skip
- * them and leave the schema incomplete.
+ * in a `_migrations` table. Commit the migration and its receipt together.
+ * Files using CREATE INDEX CONCURRENTLY must instead be restartable and
+ * consist of plain semicolon-separated statements run in autocommit mode.
+ * The SQL directory also contains migrations outside the Drizzle journal.
  */
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -71,11 +63,13 @@ try {
       for (const statement of statements) {
         await sql.unsafe(statement);
       }
+      await sql`INSERT INTO _migrations (name) VALUES (${file})`;
     } else {
       // Apply atomically so a crash mid-migration rolls back cleanly.
       await sql`BEGIN`;
       try {
         await sql.unsafe(content);
+        await sql`INSERT INTO _migrations (name) VALUES (${file})`;
         await sql`COMMIT`;
       } catch (error) {
         await sql`ROLLBACK`;
@@ -83,7 +77,6 @@ try {
       }
     }
 
-    await sql`INSERT INTO _migrations (name) VALUES (${file})`;
     console.log(`applied ${file}`);
     applied++;
   }

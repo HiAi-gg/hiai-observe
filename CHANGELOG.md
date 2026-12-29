@@ -7,15 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-29
+
 ### Upgrade
 
-- The migration `0009_agent_health` adds four empty tables and changes no existing one. To go back to 0.3.3, start the old version: it ignores the new tables.
+- Migration `0009_agent_health` adds four tables. Version 0.3.3 can run with these tables in place.
 
 ### Added
 
 - `hiai-observe doctor` checks the Skills, MCP settings and plugins of Codex and Claude Code on your machine. It needs no server, sends nothing and starts none of the configured commands. See [Agent Health](docs/agent-health.md).
-- `hiai-observe doctor --upload --environment <name>` sends codes and counts to Observe. The new **Agent Health** page shows each environment, what is new, fixed or back, and what to do. Names, paths and contents stay on your machine.
+- `hiai-observe doctor --upload --environment <name>` sends codes and counts to Observe. The new **Agent Health** page shows each environment, what is new, fixed or back, and what to do. The environment label is included. Local filenames, paths and file contents stay on your machine.
 - The alert condition `agent_health` reports new errors in the agent setup. Its rule is created with the first upload and is off.
+
+### Fixed
+
+- Transactional migrations now commit schema changes and the migration record together. An interruption can no longer leave the Agent Health tables without their migration record.
+- Doctor tests preserve literal configuration placeholders without lint warnings.
 
 ## [0.3.3] - 2026-12-28
 

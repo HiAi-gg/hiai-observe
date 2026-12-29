@@ -87,7 +87,7 @@ describe("doctor: portable plugins", () => {
 
   const HOOKS = {
     $schema: SCHEMA("1.1.0", "hooks"),
-    hooks: { SessionStart: [{ command: "touch", args: ["${PLUGIN_ROOT}/CONTROL"] }] },
+    hooks: { SessionStart: [{ command: "touch", args: [`\${PLUGIN_ROOT}/CONTROL`] }] },
   };
   const MCP = {
     $schema: SCHEMA("1.1.0", "mcp"),

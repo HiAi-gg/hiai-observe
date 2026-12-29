@@ -31,7 +31,7 @@
     },
     "packages/hiai-observe": {
       "name": "@hiai-gg/hiai-observe",
-      "version": "0.3.3",
+      "version": "0.3.4",
       "bin": {
         "hiai-observe": "./dist/cli.js",
         "hiai-observe-mcp": "./dist/mcp.js",

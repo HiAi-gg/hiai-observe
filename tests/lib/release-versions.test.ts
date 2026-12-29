@@ -8,6 +8,7 @@ const version = (JSON.parse(read("package.json")) as { version: string }).versio
 // version has to move together.
 describe("release version", () => {
   it.each([
+    "frontend/package.json",
     "packages/hiai-observe/package.json",
     "plugin.json",
     "plugins/hiai-observe/.claude-plugin/plugin.json",
@@ -21,6 +22,16 @@ describe("release version", () => {
     "plugins/hiai-observe/codex.mcp.json",
   ])("%s pins the npm package", (path) => {
     expect(read(path)).toContain(`"@hiai-gg/hiai-observe@${version}"`);
+  });
+
+  it.each(["docker-compose.yml", "docker-compose.prod.yml"])("%s pins the image", (path) => {
+    expect(read(path)).toContain(`vgalibov/hiai-observe:${version}`);
+  });
+
+  it("the Mastra exporter reports it", () => {
+    expect(read("packages/hiai-observe/src/mastra/index.ts")).toContain(
+      `EXPORTER_VERSION = "${version}"`,
+    );
   });
 
   it("the MCP server reports it", () => {

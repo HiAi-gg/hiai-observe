@@ -2,7 +2,7 @@
   "mcpServers": {
     "hiai-observe": {
       "command": "npx",
-      "args": ["-y", "-p", "@hiai-gg/hiai-observe@0.3.3", "hiai-observe-mcp"],
+      "args": ["-y", "-p", "@hiai-gg/hiai-observe@0.3.4", "hiai-observe-mcp"],
       "env_vars": ["HIAI_OBSERVE_URL", "HIAI_OBSERVE_API_KEY", "HIAI_OBSERVE_MCP_WRITE"],
       "startup_timeout_sec": 60
     }

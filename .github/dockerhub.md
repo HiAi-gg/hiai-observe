@@ -30,7 +30,7 @@ docker run -d -p 127.0.0.1:8001:8001 \
 
 ## Tags
 
-- `0.3.3`: one release. Use this in production.
+- `0.3.4`: one release. Use this in production.
 - `0.3`: the newest patch of a minor version.
 - `latest`: the current `main` branch.
 

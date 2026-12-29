@@ -173,8 +173,8 @@ describe("doctor: Claude Code MCP servers", () => {
       { type: "sse", url: "https://e.com", headers: { a: 1 } },
       ["AH-3003"],
     ],
-    ["a missing variable", { command: "x", args: ["${MISSING_VAR}"] }, ["AH-3006"]],
-    ["a variable with a default", { command: "x", args: ["${MISSING_VAR:-y}"] }, []],
+    ["a missing variable", { command: "x", args: [`\${MISSING_VAR}`] }, ["AH-3006"]],
+    ["a variable with a default", { command: "x", args: [`\${MISSING_VAR:-y}`] }, []],
     ["the transport alias", { type: "streamable-http", url: "https://example.com" }, []],
     ["a valid local server", { command: "x", args: [], env: { A: "b" } }, []],
   ])("%s", async (_name, server, expected) => {
@@ -183,7 +183,7 @@ describe("doctor: Claude Code MCP servers", () => {
 
   it("knows variables in the URL and reserved names", async () => {
     const servers = {
-      a: { type: "http", url: "${BASE_URL}/mcp" },
+      a: { type: "http", url: `\${BASE_URL}/mcp` },
       workspace: { command: "x" },
     };
     expect(codes(await claude(servers, { BASE_URL: "" }))).toEqual(["AH-3007"]);

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The Issues and Traces pages now let you download the last seven days of data for the selected project as CSV. Thanks to [@Harsh-07-Raja](https://github.com/Harsh-07-Raja) ([#39](https://github.com/HiAi-gg/hiai-observe/pull/39)).
+
 ## [0.3.4] - 2026-12-29
 
 ### Upgrade

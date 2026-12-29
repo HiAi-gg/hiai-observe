@@ -1,12 +1,15 @@
 ---
-
 name: hiai-observe
-description: Query HiAi Observe for production state - errors and stack traces, incidents, request and agent traces, AI token cost, uptime, logs, host and GPU load. Use before saying that a deploy is healthy or a fix worked, after a run fails, and for questions such as "is it up?", "what broke?" or "what do we spend on models?".
+description: Use HiAi Observe for production error tracking, incident triage, LLM observability, token costs, uptime, logs and host metrics. Use before saying that a deploy is healthy or a fix worked, after a run fails, and for questions such as "is it up?", "what broke?" or "what do we spend on models?".
 ---
 
 # HiAi Observe
 
 HiAi Observe stores errors, traces, logs, uptime checks and infrastructure metrics for the user's applications and agents. Read it instead of guessing about production.
+
+## Check access
+
+Use the configured Observe instance and the requested project. If the project is ambiguous, ask which to use. If access is missing, ask the user to configure the MCP server or CLI outside the conversation. Never ask for a key in chat. Redact secrets and personal data from results before quoting them.
 
 ## Pick a tool
 
@@ -29,7 +32,7 @@ Use the MCP tools when they are available. Otherwise use the CLI: `npx -y @hiai-
 1. List unresolved issues and take the one that matches the symptom and time.
 2. Read the issue. The stack trace runs from the outermost call to the failing one.
 3. If the event has a trace id, open the trace, then search the logs with the same `traceId`.
-4. Fix the cause. After the deploy, check that `lastSeen` no longer moves.
+4. Summarize the evidence and propose a fix. After an authorized deploy, check whether `lastSeen` has advanced and confirm fresh traffic is arriving.
 
 Mark an issue as resolved only when the user asks for it. The tool for that, `observe_update_issue`, exists only if the user turned on changes.
 

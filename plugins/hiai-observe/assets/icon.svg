@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128">
+  <title>HiAi Observe</title>
+  <rect x="0" y="0" width="128" height="128" rx="28" fill="#0b2228"/>
+  <circle cx="64" cy="64" r="44" stroke="#38dfc0" stroke-width="10" fill="none" stroke-dasharray="112 26.23" stroke-dashoffset="-13.1"/>
+  <path d="M12 64H42L55 40L72 88L85 64H116" fill="none" stroke="#f1fffb" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

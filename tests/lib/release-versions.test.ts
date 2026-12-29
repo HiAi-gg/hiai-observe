@@ -38,3 +38,26 @@ describe("release version", () => {
     expect(read("packages/hiai-observe/src/mcp-server.ts")).toContain(`version: "${version}"`);
   });
 });
+
+describe("MCP Registry", () => {
+  it("uses the verified npm name, tagged version and CLI subcommand", () => {
+    const manifest = JSON.parse(read("server.json"));
+    const pkg = JSON.parse(read("packages/hiai-observe/package.json"));
+    expect(manifest.name).toBe("io.github.HiAi-gg/hiai-observe");
+    expect(pkg.mcpName).toBe(manifest.name);
+    expect(manifest.version).toBe(version);
+    expect(manifest.packages).toMatchObject([
+      {
+        registryType: "npm",
+        identifier: pkg.name,
+        version,
+        transport: { type: "stdio" },
+        packageArguments: [{ type: "positional", value: "mcp" }],
+        environmentVariables: [
+          { name: "HIAI_OBSERVE_URL" },
+          { name: "HIAI_OBSERVE_API_KEY", isSecret: true, isRequired: true },
+        ],
+      },
+    ]);
+  });
+});

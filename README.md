@@ -1,4 +1,4 @@
-# HiAi Observe
+# HiAi Observe · Self-hosted monitoring for AI applications
 
 [![MIT License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/HiAi-gg/hiai-observe?sort=semver)](https://github.com/HiAi-gg/hiai-observe/releases)
@@ -8,7 +8,9 @@
 
 **Ask your coding agent what broke, why, and what it cost.**
 
-HiAi Observe is self-hosted monitoring for small teams that build with AI. It keeps errors, LLM traces and cost, logs, uptime and server metrics in one place, and Claude Code, Codex or any MCP client can query all of it. Data comes in from Sentry SDKs and OpenTelemetry.
+HiAi Observe combines **error tracking, LLM observability, logs and uptime monitoring** in one open-source dashboard. Follow a Sentry error to its OpenTelemetry trace, check LLM cost by model, and ask your coding agent to investigate through the built-in MCP server.
+
+[Run the demo](#try-it-with-sample-data) · [Connect an agent](#ask-from-your-coding-agent) · [Install the skill](#agent-skills) · [Contribute](CONTRIBUTING.md)
 
 ![Claude Code finds the cause and the cost of an incident through Observe](docs/images/agent-session.svg)
 
@@ -111,7 +113,21 @@ More examples (Python, Go, browser, logs and metrics) are in [docs/integration.m
 
 Every instance has an MCP server at `/api/mcp`. It is read-only and sees only what the key sees.
 
-**Claude Code**, as a plugin with a skill that knows when to check Observe:
+### Agent Skills
+
+If you use Cursor, GitHub Copilot, Gemini CLI, OpenCode, Windsurf, Cline or another client supported by [skills.sh](https://skills.sh/docs), install the [HiAi Observe skill](plugins/hiai-observe/skills/hiai-observe/SKILL.md) from GitHub.
+
+```bash
+npx skills add HiAi-gg/hiai-observe --skill hiai-observe
+```
+
+The skill guides investigations. Connect the [MCP server](docs/integration.md#mcp) or set `HIAI_OBSERVE_URL` and `HIAI_OBSERVE_API_KEY` for the CLI to read your project. Store the key in your client's secret settings or environment. Keep it out of prompts and source control.
+
+### Claude Code and Codex plugins
+
+Both plugins include the skill and start the MCP server through `npx`. Choose the plugin for your client to avoid installing the skill twice.
+
+**Claude Code**
 
 ```bash
 claude plugin marketplace add HiAi-gg/hiai-observe
@@ -128,7 +144,15 @@ codex plugin add hiai-observe@hiai-observe
 export HIAI_OBSERVE_URL=http://localhost:8001 HIAI_OBSERVE_API_KEY=ho_your_key
 ```
 
-**Any other MCP client**, over HTTP:
+### Other MCP clients
+
+For stdio, set the two environment variables above and use the following command. The project key controls what the agent can read.
+
+```bash
+npx -y @hiai-gg/hiai-observe mcp
+```
+
+For HTTP, use your instance's `/api/mcp` endpoint. A typical client configuration looks like this.
 
 ```json
 {
@@ -144,7 +168,7 @@ export HIAI_OBSERVE_URL=http://localhost:8001 HIAI_OBSERVE_API_KEY=ho_your_key
 
 Then ask: *What broke in production today? Which model costs the most this week?*
 
-The plugins run a local copy of the server through `npx`. There you can also allow one write tool, which resolves, ignores or reopens issues. The full tool list is in the [guide](docs/integration.md#mcp).
+The local MCP server is read-only by default. You can opt in to one additional tool that resolves, ignores or reopens issues. The full tool list is in the [guide](docs/integration.md#mcp).
 
 **Shell**
 
@@ -216,7 +240,7 @@ Observe has no evaluations, session replay, user roles or custom dashboards.
 
 ## Questions
 
-**Does my data leave the server?** No. Only the notifications and health pings that you configure go out.
+**Who sees my data?** Observe stores telemetry on your server. Connected clients receive the results they request and may share them with their model provider. Configured alerts, uptime checks and integrations also make outbound requests. See [plugin privacy](docs/plugin-privacy.md).
 
 **Can I use my own PostgreSQL and Redis?** Yes: set `OBSERVE_DATABASE_URL` and `OBSERVE_REDIS_URL` for Compose, or `DATABASE_URL` and `REDIS_URL` without Docker.
 
@@ -237,6 +261,10 @@ Observe has no evaluations, session replay, user roles or custom dashboards.
 | [Embedding](docs/EMBED.md) | Use it inside another dashboard |
 | [Roadmap](docs/ROADMAP.md) | What is next |
 | [Changelog](CHANGELOG.md) | What changed |
+
+## Contributing
+
+New contributors are welcome. [Find an open task](https://github.com/HiAi-gg/hiai-observe/issues?q=is%3Aissue%20is%3Aopen%20no%3Aassignee) or share a problem you hit in your own setup. For larger changes, describe your plan in an issue before writing code. See [the contributor guide](CONTRIBUTING.md) for tests and pull requests.
 
 ## Develop
 

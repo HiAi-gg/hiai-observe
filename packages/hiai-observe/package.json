@@ -1,6 +1,7 @@
 {
   "name": "@hiai-gg/hiai-observe",
-  "version": "0.3.4",
+  "version": "0.3.5",
+  "mcpName": "io.github.HiAi-gg/hiai-observe",
   "description": "CLI, MCP server, TypeScript client and Mastra exporter for HiAi Observe: self-hosted errors, LLM traces and cost, logs and uptime that your coding agent can query.",
   "type": "module",
   "license": "MIT",
@@ -77,7 +78,13 @@
     "mcp",
     "sdk",
     "mastra",
-    "ai-agents"
+    "ai-agents",
+    "agent-skills",
+    "llm-observability",
+    "llm-cost",
+    "error-tracking",
+    "opentelemetry",
+    "mcp-server"
   ],
   "publishConfig": {
     "access": "public",

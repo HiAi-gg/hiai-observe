@@ -396,6 +396,7 @@ Commands:
   infra                  Host resources, containers, and GPU stats
   alerts [opts]          Alert rules and recent history
   health                 Quick connectivity check
+  mcp                    Start the MCP server over stdio
   doctor [opts]          Check Skills, MCP settings and plugins on this machine
                          (needs no server, see hiai-observe doctor --help)
   sourcemaps upload <folder> --release <release>
@@ -446,6 +447,10 @@ Examples:
 
 async function main(): Promise<void> {
   const name = argv[0];
+  if (name === "mcp") {
+    await import("./mcp.js");
+    return;
+  }
   // It works without a server and a key, and has its own exit codes.
   if (name === "doctor") {
     const { runDoctor } = await import("./doctor/index.js");

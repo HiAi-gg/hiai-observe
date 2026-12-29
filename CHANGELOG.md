@@ -7,9 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-29
+
 ### Added
 
 - The Issues and Traces pages now let you download the last seven days of data for the selected project as CSV. Thanks to [@Harsh-07-Raja](https://github.com/Harsh-07-Raja) ([#39](https://github.com/HiAi-gg/hiai-observe/pull/39)).
+- The CLI supports `hiai-observe mcp` for standard npm launchers. The MCP Registry manifest describes the project credentials and stdio command.
+- The Claude Code and Codex plugins include a new icon and updated skill guidance. The installation guide covers standalone Agent Skills and how clients handle project data.
 
 ## [0.3.4] - 2026-12-29
 

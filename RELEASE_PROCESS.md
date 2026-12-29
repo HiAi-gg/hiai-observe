@@ -11,7 +11,7 @@ Operational checklist for cutting a public OSS release of HiAi Observe.
 - [ ] `bun run test` passes
 - [ ] `cd frontend && bun run check && bun run test && bun run build` passes
 - [ ] `cd packages/hiai-observe && bun run typecheck && bun run build` passes
-- [ ] Versions are aligned across `package.json`, `frontend/package.json`, `packages/hiai-observe/package.json`, `plugin.json`, the manifests in `plugins/hiai-observe/`, `packages/hiai-observe/src/` and `docker-compose*.yml` (`tests/lib/release-versions.test.ts` checks this)
+- [ ] Versions are aligned across `package.json`, `frontend/package.json`, `packages/hiai-observe/package.json`, `plugin.json`, `server.json`, the manifests in `plugins/hiai-observe/`, `packages/hiai-observe/src/` and `docker-compose*.yml` (`tests/lib/release-versions.test.ts` checks this)
 - [ ] `CHANGELOG.md` has an entry for the new version
 - [ ] `git status` is clean
 
@@ -36,7 +36,13 @@ On a `v*` tag push:
 | `.github/workflows/publish.yml` | tag `v*` | Publishes `@hiai-gg/hiai-observe` to npm via **OIDC trusted publishing** (sigstore provenance, no `NPM_TOKEN` required) and creates the GitHub release |
 | `.github/workflows/docker.yml` | push to `main` / tag `v*` | Builds and pushes multi-arch (`linux/amd64,linux/arm64`) container image to `ghcr.io/hiai-gg/hiai-observe` and Docker Hub `vgalibov/hiai-observe` |
 
+After npm is available the publish workflow validates `server.json` and uses GitHub OIDC to publish the same version to the MCP Registry. The name must match `mcpName` in the npm package. Keep the publisher binary and its SHA-256 checksum in sync.
+
 ## 4. Post-release verification
+
+- [ ] Verify the [Registry entry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.HiAi-gg%2Fhiai-observe/versions/latest) and run the published npm package with the `mcp` subcommand.
+- [ ] Validate the plugin with `claude plugin validate --strict --profile directory plugins/hiai-observe` and install the Codex plugin in a clean profile.
+- [ ] Check `npx skills add HiAi-gg/hiai-observe --list`. Verify public directory search separately.
 
 ### Container images
 

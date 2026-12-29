@@ -17,6 +17,10 @@ docker compose up -d --wait
 
 Open http://localhost:8001. To look around with sample data, run `docker compose exec app bun dist/demo.js`.
 
+## Connect an agent
+
+The [Claude Code and Codex plugins](https://github.com/HiAi-gg/hiai-observe#claude-code-and-codex-plugins) include the HiAi Observe skill. For other Agent Skills clients, run `npx skills add HiAi-gg/hiai-observe --skill hiai-observe` and [connect the MCP server](https://github.com/HiAi-gg/hiai-observe/blob/main/docs/integration.md#mcp) using a project key.
+
 ## With your own PostgreSQL and Redis
 
 ```bash
@@ -30,7 +34,7 @@ docker run -d -p 127.0.0.1:8001:8001 \
 
 ## Tags
 
-- `0.3.4`: one release. Use this in production.
+- `0.3.5`: one release. Use this in production.
 - `0.3`: the newest patch of a minor version.
 - `latest`: the current `main` branch.
 

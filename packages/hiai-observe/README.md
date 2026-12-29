@@ -18,6 +18,18 @@ The commands, the MCP server and the host agent read two variables:
 | `HIAI_OBSERVE_URL`     | `http://localhost:8001` | Address of your instance |
 | `HIAI_OBSERVE_API_KEY` | none                    | Project key (`ho_…`)     |
 
+## Agent Skills and plugins
+
+Use the [Claude Code or Codex plugin](https://github.com/HiAi-gg/hiai-observe#claude-code-and-codex-plugins) for LLM observability, error tracking and LLM cost analysis. Both include the skill and the MCP server.
+
+For Cursor, GitHub Copilot, Gemini CLI, OpenCode and other [skills.sh](https://skills.sh/docs) clients, install the skill and configure the CLI or MCP server separately.
+
+```bash
+npx skills add HiAi-gg/hiai-observe --skill hiai-observe
+# Start the stdio server with the variables above.
+npx -y @hiai-gg/hiai-observe mcp
+```
+
 ## 1. Command line: `hiai-observe`
 
 ```bash

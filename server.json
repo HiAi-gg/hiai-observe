@@ -1,0 +1,35 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.HiAi-gg/hiai-observe",
+  "title": "HiAi Observe",
+  "description": "Query self-hosted errors, traces, LLM costs, logs, uptime and host metrics from your coding agent.",
+  "repository": {
+    "url": "https://github.com/HiAi-gg/hiai-observe",
+    "source": "github"
+  },
+  "websiteUrl": "https://hiai.gg/observe",
+  "version": "0.3.5",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@hiai-gg/hiai-observe",
+      "version": "0.3.5",
+      "runtimeHint": "npx",
+      "transport": { "type": "stdio" },
+      "packageArguments": [{ "type": "positional", "value": "mcp" }],
+      "environmentVariables": [
+        {
+          "name": "HIAI_OBSERVE_URL",
+          "description": "Base URL of your own Observe instance. Use HTTPS for a remote instance.",
+          "default": "http://localhost:8001"
+        },
+        {
+          "name": "HIAI_OBSERVE_API_KEY",
+          "description": "Project key from Observe Settings. Use a project with only the data this client needs.",
+          "isRequired": true,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

@@ -19,10 +19,21 @@ describe("/api/mcp", () => {
   it("lists only read-only tools", async () => {
     const response = await mcpRoutes(vi.fn()).handle(rpc("tools/list"));
     const { result } = (await response.json()) as {
-      result: { tools: Array<{ name: string; annotations: { readOnlyHint: boolean } }> };
+      result: {
+        tools: Array<{
+          name: string;
+          annotations: { readOnlyHint: boolean; openWorldHint: boolean; destructiveHint: boolean };
+        }>;
+      };
     };
     expect(result.tools).toHaveLength(21);
-    expect(result.tools.every((tool) => tool.annotations.readOnlyHint)).toBe(true);
+    for (const tool of result.tools) {
+      expect(tool.annotations).toMatchObject({
+        readOnlyHint: true,
+        openWorldHint: false,
+        destructiveHint: false,
+      });
+    }
     expect(result.tools.map((tool) => tool.name)).not.toContain("observe_update_issue");
   });
 

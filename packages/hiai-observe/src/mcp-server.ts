@@ -31,7 +31,7 @@ const projectId = z
 export function createObserveMcpServer(options: ObserveMcpOptions): McpServer {
   const baseUrl = options.baseUrl.replace(/\/$/, "");
   const send = options.fetch ?? ((url: URL, init: RequestInit) => fetch(url, init));
-  const server = new McpServer({ name: "hiai-observe", version: "0.3.4" });
+  const server = new McpServer({ name: "hiai-observe", version: "0.3.5" });
 
   /** Call the Observe API and return parsed JSON (or throw with a readable message). */
   async function call(path: string, query?: Query, patch?: unknown): Promise<unknown> {
@@ -90,11 +90,15 @@ export function createObserveMcpServer(options: ObserveMcpOptions): McpServer {
       config: {
         description: string;
         inputSchema: z.ZodRawShape;
-        annotations: { readOnlyHint: boolean };
+        annotations: { readOnlyHint: boolean; openWorldHint: boolean; destructiveHint: boolean };
       },
       handler: (args: Record<string, unknown>) => Promise<ToolResult>,
     ) => void;
-    const annotations = { readOnlyHint: readOnly };
+    const annotations = {
+      readOnlyHint: readOnly,
+      openWorldHint: false,
+      destructiveHint: !readOnly,
+    };
     register(
       name,
       { description, inputSchema, annotations },

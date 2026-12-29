@@ -19,11 +19,13 @@ import {
   deleteRelease,
   deleteSavedSearch,
   deleteTeamMember,
+  EXPORT_DAYS,
   getAlertHistory,
   getAlerts,
   getContainerStats,
   getDashboard,
   getEvents,
+  getExportUrl,
   getHostStats,
   getIssue,
   getIssueComments,
@@ -472,6 +474,21 @@ describe("API client", () => {
       const [, init] = firstCall(fetchSpy.mock.calls);
       expect(init?.method).toBe("DELETE");
       expect(firstCall(fetchSpy.mock.calls)[0]).toContain("/api/saved-searches/1");
+    });
+  });
+
+  describe("getExportUrl", () => {
+    const now = new Date("2026-12-29T00:00:00.000Z");
+
+    it("links the CSV export of issues and traces for the last 7 days", () => {
+      for (const kind of ["issues", "traces"] as const) {
+        const url = getExportUrl(kind, now);
+        expect(url).toContain(`/api/export/${kind}?`);
+        expect(url).toContain("format=csv");
+        expect(url).toContain("from=2026-12-22T00%3A00%3A00.000Z");
+        expect(url).toContain("to=2026-12-29T00%3A00%3A00.000Z");
+      }
+      expect(EXPORT_DAYS).toBe(7);
     });
   });
 

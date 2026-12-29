@@ -1,7 +1,8 @@
 <script lang="ts">
 import Pagination from "#lib/adapters/PaginationAdapter.svelte";
 import StatusBadge from "#lib/adapters/StatusBadgeAdapter.svelte";
-import { getTraces, type Trace } from "#lib/api.js";
+import { EXPORT_DAYS, getTraces, type Trace } from "#lib/api.js";
+import { downloadExport } from "#lib/export-download.js";
 import { formatDuration, timeAgo } from "#lib/utils.js";
 import { goto } from "$app/navigation";
 
@@ -68,6 +69,20 @@ function durationColor(ms: number): string {
       <h1 class="text-2xl font-bold text-[var(--foreground)]">Traces</h1>
       <p class="mt-1 text-sm text-[var(--muted-foreground)]">{total} total traces</p>
     </div>
+    <button
+      type="button"
+      onclick={async () => {
+        try {
+          await downloadExport("traces");
+        } catch (e) {
+          error = `Download failed: ${(e as Error).message}`;
+        }
+      }}
+      class="rounded-md border border-[var(--border)] px-3 py-1.5 text-sm text-[var(--muted-foreground)] transition-colors hover:bg-[var(--card)]"
+      title="Download CSV of the last {EXPORT_DAYS} days"
+    >
+      Download CSV (last {EXPORT_DAYS} days)
+    </button>
   </div>
 
   <!-- Error banner -->

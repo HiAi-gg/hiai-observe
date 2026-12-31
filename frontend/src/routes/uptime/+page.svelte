@@ -6,6 +6,7 @@ import {
   getMonitorGroups,
   getMonitors,
   type Monitor,
+  rotateHeartbeatToken,
 } from "#lib/api.js";
 import { currentProject } from "#lib/stores.svelte.js";
 
@@ -163,6 +164,32 @@ async function handleAddMonitor() {
     addError = err instanceof Error ? err.message : "Failed to add monitor";
   } finally {
     addLoading = false;
+  }
+}
+
+let rotatingId = $state<string | null>(null);
+
+async function handleRotateHeartbeat(monitor: Monitor) {
+  if (
+    !confirm(
+      `Replace the secret address for "${monitor.name}"? The old address will stop working immediately.`,
+    )
+  ) {
+    return;
+  }
+  const projectId = currentProject.current;
+  try {
+    rotatingId = monitor.id;
+    error = null;
+    const res = await rotateHeartbeatToken(monitor.id);
+    if (currentProject.current === projectId) {
+      createdHeartbeat = { name: monitor.name, url: res.heartbeatUrl };
+      copiedHeartbeat = false;
+    }
+  } catch (err) {
+    error = err instanceof Error ? err.message : "Failed to replace heartbeat address";
+  } finally {
+    rotatingId = null;
   }
 }
 
@@ -366,6 +393,19 @@ function sparklinePath(data: number[]): string {
               ? `Heartbeat · every ${monitor.intervalSeconds}s (+${monitor.heartbeatGraceSeconds ?? 60}s grace)`
               : monitor.url}
           </p>
+
+          {#if monitor.type === "heartbeat"}
+            <div class="mt-2">
+              <button
+                type="button"
+                onclick={() => handleRotateHeartbeat(monitor)}
+                disabled={rotatingId === monitor.id}
+                class="rounded border border-[var(--border)] px-2.5 py-1 text-xs text-[var(--muted-foreground)] hover:bg-[var(--background)] hover:text-[var(--foreground)] transition-colors disabled:opacity-50"
+              >
+                {rotatingId === monitor.id ? "Replacing..." : "Replace address"}
+              </button>
+            </div>
+          {/if}
 
           {#if certWarn}
             <div class="mt-2 rounded bg-[color-mix(in_oklch,var(--warning)_18%,transparent)] px-2 py-1 text-xs text-[var(--warning)]">

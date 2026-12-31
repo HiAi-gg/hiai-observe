@@ -863,6 +863,18 @@ function buildPaths(): Record<string, unknown> {
         responses: { 200: { description: "Check history" } },
       },
     },
+    "/api/monitors/{id}/heartbeat-token": {
+      post: {
+        tags: ["Monitors"],
+        summary: "Replace the secret address of a heartbeat monitor",
+        parameters: [pathId],
+        responses: {
+          200: { description: "New heartbeat address returned once" },
+          400: { description: "Monitor is not a heartbeat monitor" },
+          404: { description: "Monitor not found" },
+        },
+      },
+    },
     "/api/heartbeat/{token}": {
       get: {
         tags: ["Monitors"],

@@ -375,4 +375,98 @@ describe("heartbeat monitor API and secret address", () => {
     await runUptimeTick(deadlineMs + 150_000);
     expect(recordedChecks).toHaveLength(3);
   });
+
+  it("replaces a heartbeat address while keeping history and deadline, rejects other projects and non-heartbeat monitors", async () => {
+    const app = buildTestApp();
+    const initialPingAt = new Date("2026-12-29T12:00:00.000Z");
+
+    const createRes = await app.handle(
+      new Request("http://localhost/api/monitors", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer ho_project_a",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          name: "Rotate job",
+          type: "heartbeat",
+          interval_seconds: 600,
+          grace_seconds: 120,
+          project_id: "proj-a",
+        }),
+      }),
+    );
+    expect(createRes.status).toBe(200);
+    const created = (await createRes.json()) as {
+      monitor: { id: string };
+      heartbeatUrl: string;
+    };
+    const oldToken = created.heartbeatUrl.split("/").pop() ?? "";
+    if (storedMonitors[0]) storedMonitors[0].lastHeartbeatAt = initialPingAt;
+    recordedChecks.push({ monitorId: created.monitor.id, success: true });
+
+    // Another project cannot rotate the token and gets 404
+    const otherRotate = await app.handle(
+      new Request(`http://localhost/api/monitors/${created.monitor.id}/heartbeat-token`, {
+        method: "POST",
+        headers: { authorization: "Bearer ho_project_b" },
+      }),
+    );
+    expect(otherRotate.status).toBe(404);
+    expect(storedMonitors[0]?.heartbeatTokenHash).toBe(hashHeartbeatToken(oldToken));
+
+    // Rotate with owning project key
+    const rotateRes = await app.handle(
+      new Request(`http://localhost/api/monitors/${created.monitor.id}/heartbeat-token`, {
+        method: "POST",
+        headers: { authorization: "Bearer ho_project_a" },
+      }),
+    );
+    expect(rotateRes.status).toBe(200);
+    const rotated = (await rotateRes.json()) as {
+      monitor: Record<string, unknown>;
+      heartbeatUrl: string;
+    };
+    const newToken = rotated.heartbeatUrl.split("/").pop() ?? "";
+    expect(newToken).not.toBe("");
+    expect(newToken).not.toBe(oldToken);
+    expect("heartbeatTokenHash" in rotated.monitor).toBe(false);
+    expect(storedMonitors[0]?.heartbeatTokenHash).toBe(hashHeartbeatToken(newToken));
+    // Existing check history and current deadline (lastHeartbeatAt) are preserved
+    expect(storedMonitors[0]?.lastHeartbeatAt).toEqual(initialPingAt);
+    expect(recordedChecks).toHaveLength(1);
+
+    // Old address immediately returns 404; new address returns 200 and records "up"
+    const oldPing = await app.handle(new Request(`http://localhost/api/heartbeat/${oldToken}`));
+    expect(oldPing.status).toBe(404);
+    const newPing = await app.handle(new Request(`http://localhost/api/heartbeat/${newToken}`));
+    expect(newPing.status).toBe(200);
+    expect(await newPing.json()).toEqual({ ok: true });
+    expect(recordedChecks).toHaveLength(2);
+
+    // Non-heartbeat monitor returns 400
+    const httpRes = await app.handle(
+      new Request("http://localhost/api/monitors", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer ho_project_a",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          name: "Website",
+          type: "http",
+          url: "https://example.com",
+          project_id: "proj-a",
+        }),
+      }),
+    );
+    const httpMon = (await httpRes.json()) as { monitor: { id: string } };
+    const nonHbRotate = await app.handle(
+      new Request(`http://localhost/api/monitors/${httpMon.monitor.id}/heartbeat-token`, {
+        method: "POST",
+        headers: { authorization: "Bearer ho_project_a" },
+      }),
+    );
+    expect(nonHbRotate.status).toBe(400);
+  });
 });

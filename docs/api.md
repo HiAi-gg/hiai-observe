@@ -453,6 +453,19 @@ Report that a job finished. No key is needed: the address itself is the secret, 
 
 When no call comes within `interval_seconds` + `grace_seconds`, Observe records a failed check about once a minute until the next call, so `uptime_down` alerts fire. Resuming a paused monitor starts a new interval.
 
+### POST /api/monitors/:id/heartbeat-token
+
+Replace the secret address of a heartbeat monitor. The new address is returned once and stored only as a hash; the old address immediately returns `404`. Check history and the current deadline are unchanged.
+
+```bash
+curl -X POST http://localhost:8001/api/monitors/MONITOR_UUID/heartbeat-token \
+  -H "Authorization: Bearer YOUR_API_KEY"
+```
+
+**Response (200):** `{ "monitor": { ... }, "heartbeatUrl": "https://observe.example.com/api/heartbeat/NEW_TOKEN" }`
+**Response (400):** Monitor is not a heartbeat monitor
+**Response (404):** Monitor not found
+
 ### DELETE /api/monitors/:id
 
 Delete monitor and all its check history.

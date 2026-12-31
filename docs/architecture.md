@@ -131,7 +131,8 @@ The Elysia API layer. `GET /api/openapi.json` lists every route:
 | `agentIngestPlugin` | `/api/agent` | Agent-specific ingestion |
 | `issuesPlugin` | `/api/issues` | Issue CRUD |
 | `eventsPlugin` | `/api/events` | Event queries |
-| `monitorsPlugin` | `/api/monitors` | Uptime monitor CRUD (HTTP, TCP, DNS, ping, gRPC, cert) |
+| `monitorsPlugin` | `/api/monitors` | Uptime monitor CRUD (HTTP, TCP, DNS, ping, gRPC, cert, heartbeat) |
+| `heartbeatPlugin` | `/api/heartbeat` | Check-ins of cron jobs and backups, no key |
 | `statusPagePlugin` | `/api/status` | Public status pages |
 | `infrastructureRoutes` | `/api/infrastructure` | Docker + host + GPU metrics |
 | `agentHealthRoutes` | `/api/agent-health` | Results of `hiai-observe doctor --upload` |
@@ -182,7 +183,7 @@ SvelteKit frontend. Main pages:
 
 | Worker | Interval | Purpose |
 |---|---|---|
-| Uptime Worker | 10s tick | HTTP/TCP checks on configured monitors, recovery detection |
+| Uptime Worker | 10s tick | HTTP/TCP checks on configured monitors, overdue heartbeats, recovery detection |
 | Alert Evaluator | 60s | Evaluate alert rules, fire notifications |
 | Log Streamer | Continuous | Attach to Docker containers, stream stdout/stderr |
 | Stats Collector | 30s | Collect Docker + host resource metrics |

@@ -8,7 +8,7 @@ What we want to build next, in rough order. Open an issue to propose something o
 |---|---|
 | Access | User roles, invitations, single sign-on (OIDC), audit log |
 | Hosts | Temperature in the ready-made host agent |
-| Uptime | Heartbeat (push) monitors, Docker health, several status pages per project |
+| Uptime | Docker health, several status pages per project |
 
 ## Later
 

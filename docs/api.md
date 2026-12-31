@@ -394,12 +394,23 @@ Create a new uptime monitor.
 }
 ```
 - `name` (string, required, min 1)
-- `url` (string, required, valid URI)
+- `url` (string, valid URI, required unless `type` is `heartbeat`)
+- `type` (string, optional, default `http`)
 - `interval_seconds` (number, optional, min 10, default 60)
+- `grace_seconds` (number, optional, min 0, default 60, only for `heartbeat`)
 - `project_id` (string, required)
 
 **Response (200):** Created monitor object
 **Response (400):** Validation error
+
+**Heartbeat monitors** watch cron jobs and backups. Observe does not call them: the job calls Observe. The response then also has `heartbeatUrl`, a secret address that is shown only once. It starts with `OBSERVE_URL` if that is set, otherwise with `BETTER_AUTH_URL`.
+
+```bash
+curl -X POST http://localhost:8001/api/monitors \
+  -H "Authorization: Bearer $HIAI_OBSERVE_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Nightly backup","type":"heartbeat","interval_seconds":86400,"grace_seconds":1800,"project_id":"PROJECT_UUID"}'
+```
 
 ```bash
 curl -X POST http://localhost:8001/api/monitors \
@@ -428,6 +439,19 @@ curl -X PUT http://localhost:8001/api/monitors/MONITOR_UUID \
   -H "Content-Type: application/json" \
   -d '{"active":false}'
 ```
+
+### GET or POST /api/heartbeat/:token
+
+Report that a job finished. No key is needed: the address itself is the secret, and it cannot read anything.
+
+```bash
+./backup.sh && curl -fsS https://observe.example.com/api/heartbeat/TOKEN
+```
+
+**Response (200):** `{ "ok": true }`
+**Response (404):** Unknown address or paused monitor
+
+When no call comes within `interval_seconds` + `grace_seconds`, Observe records a failed check about once a minute until the next call, so `uptime_down` alerts fire. Resuming a paused monitor starts a new interval.
 
 ### DELETE /api/monitors/:id
 

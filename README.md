@@ -192,7 +192,7 @@ With `--upload --environment dev-01` it sends codes and counts to Observe, witho
 |---|---|---|
 | Errors | Groups events into issues, applies source maps, links each error to its trace, reopens an issue that comes back | Sentry, Bugsink |
 | AI traces | Workflows, agents, tools, tokens, cost and latency per model | Langfuse (tracing part) |
-| Uptime | HTTP, TCP, DNS, ping, gRPC and certificate checks, public status pages, badges | Uptime Kuma |
+| Uptime | HTTP, TCP, DNS, ping, gRPC and certificate checks, heartbeats for cron jobs and backups, public status pages, badges | Uptime Kuma |
 | Logs | Live container logs, search, link from a log line to its trace | Dozzle |
 | Infrastructure | CPU, memory, disk, GPU and containers, on one or many hosts | Beszel |
 | Agent Health | Finds broken Skills, MCP settings and plugins of Codex and Claude Code, and shows what changed | |

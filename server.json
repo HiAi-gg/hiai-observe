@@ -8,12 +8,12 @@
     "source": "github"
   },
   "websiteUrl": "https://hiai.gg/observe",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@hiai-gg/hiai-observe",
-      "version": "0.3.5",
+      "version": "0.3.6",
       "runtimeHint": "npx",
       "transport": { "type": "stdio" },
       "packageArguments": [{ "type": "positional", "value": "mcp" }],

@@ -84,7 +84,7 @@ Example of a healthy response
 
 **Response:**
 ```json
-{ "status": "ok", "version": "0.3.5" }
+{ "status": "ok", "version": "0.3.6" }
 ```
 
 ```bash

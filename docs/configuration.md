@@ -28,7 +28,7 @@ These variables exist only in the Compose files.
 |---|---|---|
 | `OBSERVE_DATABASE_URL` | bundled PostgreSQL | Use your own database. `DATABASE_URL` from `.env` is ignored by Compose |
 | `OBSERVE_REDIS_URL` | bundled Redis | Use your own Redis. `REDIS_URL` from `.env` is ignored by Compose |
-| `OBSERVE_IMAGE` | `vgalibov/hiai-observe:0.3.5` | Image to run, for example a digest |
+| `OBSERVE_IMAGE` | `vgalibov/hiai-observe:0.3.6` | Image to run, for example a digest |
 | `OBSERVE_BIND` | `127.0.0.1` | Address of the published port (`docker-compose.yml`) |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | `observe`, `observe`, `hiai_observe` | Bundled database (`docker-compose.yml`) |
 | `DOMAIN`, `DB_PASS`, `REDIS_PASS` | required | `docker-compose.prod.yml` |

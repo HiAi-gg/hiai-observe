@@ -149,5 +149,157 @@ describe.skipIf(process.env.OBSERVE_RETENTION_TEST !== "1")(
       expect(JSON.stringify(rows)).not.toContain(pass);
       expect(JSON.stringify(rows)).not.toContain(fields.to);
     });
+    it("respects heartbeat grace period, resume boundaries, overdue alerts, and recovery in uptimeResults", async () => {
+      const { uptimeResults } = await import("../../src/alerts/rules-engine.js");
+      const { dispatchAlert } = await import("../../src/alerts/dispatcher.js");
+      const { hashHeartbeatToken, monitorsPlugin } = await import("../../src/api/monitors.js");
+      const { recordHeartbeat } = await import("../../src/store/uptime.js");
+      const { runUptimeTick, stopUptimeWorker } = await import(
+        "../../src/monitoring/uptime-worker.js"
+      );
+
+      const baseRule = await setup(0);
+      const missingRule = {
+        ...baseRule,
+        condition: { type: "uptime_missing" as const, threshold: 3, operator: "gte" as const },
+      };
+      const downRule = {
+        ...baseRule,
+        condition: { type: "uptime_down" as const, threshold: 3, operator: "gte" as const },
+      };
+
+      // 1. 60s interval + 300s grace at 210s: still within deadline (150s left)
+      const [graceMon] = await sql<{ id: string }[]>`
+        insert into uptime_monitors(project_id, name, url, type, interval_seconds, heartbeat_grace_seconds, heartbeat_token_hash, created_at)
+        values (${baseRule.projectId}, 'Grace job', 'heartbeat:', 'heartbeat', 60, 300, ${hashHeartbeatToken(randomUUID())}, now() - interval '210 seconds')
+        returning id`;
+      if (!graceMon) throw new Error("Failed to insert grace monitor");
+
+      const graceMissing = (await uptimeResults(missingRule)).find(
+        (r) => r.monitorId === graceMon.id,
+      );
+      expect(graceMissing?.currentValue).toBe(0);
+      expect(graceMissing?.triggered).toBe(false);
+
+      // 2. Two-hour-old paused monitor with no checks: resuming must not report 120 missed intervals or record a check
+      const [noChecksMon] = await sql<{ id: string }[]>`
+        insert into uptime_monitors(project_id, name, url, type, interval_seconds, heartbeat_grace_seconds, active, heartbeat_token_hash, created_at)
+        values (${baseRule.projectId}, 'Paused empty', 'heartbeat:', 'heartbeat', 60, 60, false, ${hashHeartbeatToken(randomUUID())}, now() - interval '2 hours')
+        returning id`;
+      if (!noChecksMon) throw new Error("Failed to insert paused monitor");
+
+      const resumeEmpty = await monitorsPlugin.handle(
+        new Request(`http://localhost/api/monitors/${noChecksMon.id}`, {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ active: true }),
+        }),
+      );
+      expect(resumeEmpty.status).toBe(200);
+      const emptyChecks =
+        await sql`select id from uptime_checks where monitor_id=${noChecksMon.id}`;
+      expect(emptyChecks).toHaveLength(0);
+      const emptyMissing = (await uptimeResults(missingRule)).find(
+        (r) => r.monitorId === noChecksMon.id,
+      );
+      expect(emptyMissing?.currentValue).toBe(0);
+      expect(emptyMissing?.triggered).toBe(false);
+
+      // 3. Paused monitor with 3 historical failures: resuming keeps history, records no ping, and does not fire uptime_down
+      const overdueToken = randomUUID();
+      const [failedMon] = await sql<{ id: string }[]>`
+        insert into uptime_monitors(project_id, name, url, type, interval_seconds, heartbeat_grace_seconds, active, heartbeat_token_hash, created_at)
+        values (${baseRule.projectId}, 'Backup job', 'heartbeat:', 'heartbeat', 60, 60, false, ${hashHeartbeatToken(overdueToken)}, now() - interval '2 hours')
+        returning id`;
+      if (!failedMon) throw new Error("Failed to insert failed monitor");
+
+      await sql`
+        insert into uptime_checks(monitor_id, status_code, response_time_ms, error, success, checked_at)
+        select ${failedMon.id}, null, 0, 'Heartbeat overdue', false, now() - (i * interval '1 minute') - interval '10 minutes'
+        from generate_series(1, 3) i`;
+
+      const resumeFailed = await monitorsPlugin.handle(
+        new Request(`http://localhost/api/monitors/${failedMon.id}`, {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ active: true }),
+        }),
+      );
+      expect(resumeFailed.status).toBe(200);
+
+      const historyCount =
+        await sql`select id, success from uptime_checks where monitor_id=${failedMon.id}`;
+      expect(historyCount).toHaveLength(3);
+      expect(historyCount.every((r) => r.success === false)).toBe(true);
+      expect((await uptimeResults(downRule)).some((r) => r.monitorId === failedMon.id)).toBe(false);
+
+      // 4. Real overdue job triggers uptime_down, and a real heartbeat ping recovers it
+      stopUptimeWorker();
+      await sql`
+        update uptime_monitors
+        set last_heartbeat_at = now() - interval '10 minutes'
+        where id = ${failedMon.id}`;
+
+      const nowMs = Date.now();
+      await runUptimeTick(nowMs);
+      await runUptimeTick(nowMs + 60_000);
+      await runUptimeTick(nowMs + 120_000);
+
+      const [overdue] = (await uptimeResults(downRule)).filter(
+        (r) => r.monitorId === failedMon.id && r.triggered,
+      );
+      expect(overdue).toBeDefined();
+      expect(overdue?.currentValue).toBe(3);
+      if (!overdue) throw new Error("Expected overdue alert");
+      await dispatchAlert(downRule, overdue);
+
+      const pinged = await recordHeartbeat(hashHeartbeatToken(overdueToken));
+      expect(pinged).toBe(true);
+      const [recovered] = (await uptimeResults(downRule)).filter(
+        (r) => r.monitorId === failedMon.id && r.recovered,
+      );
+      expect(recovered).toBeDefined();
+      expect(recovered?.triggered).toBe(true);
+    });
+    it("rolls back last_heartbeat_at if inserting the heartbeat check fails", async () => {
+      const { hashHeartbeatToken } = await import("../../src/api/monitors.js");
+      const { recordHeartbeat } = await import("../../src/store/uptime.js");
+
+      const rule = await setup(0);
+      const token = randomUUID();
+      const [mon] = await sql<{ id: string }[]>`
+        insert into uptime_monitors(project_id, name, url, type, interval_seconds, heartbeat_grace_seconds, heartbeat_token_hash)
+        values (${rule.projectId}, 'Atomic job', 'heartbeat:', 'heartbeat', 60, 60, ${hashHeartbeatToken(token)})
+        returning id`;
+      if (!mon) throw new Error("Failed to insert atomic monitor");
+
+      const fnName = `fail_hb_check_${mon.id.replaceAll("-", "")}`;
+      await sql.unsafe(`
+        create or replace function ${fnName}() returns trigger as $$
+        begin
+          if NEW.monitor_id = '${mon.id}'::uuid then
+            raise exception 'simulated check insert failure';
+          end if;
+          return NEW;
+        end;
+        $$ language plpgsql;
+      `);
+      await sql.unsafe(`
+        create trigger ${fnName}_trg before insert on uptime_checks
+        for each row execute function ${fnName}();
+      `);
+
+      try {
+        await expect(recordHeartbeat(hashHeartbeatToken(token))).rejects.toThrow();
+        const [after] = await sql<{ last_heartbeat_at: Date | null }[]>`
+          select last_heartbeat_at from uptime_monitors where id=${mon.id}`;
+        expect(after?.last_heartbeat_at).toBeNull();
+        const checks = await sql`select id from uptime_checks where monitor_id=${mon.id}`;
+        expect(checks).toHaveLength(0);
+      } finally {
+        await sql.unsafe(`drop trigger if exists ${fnName}_trg on uptime_checks;`);
+        await sql.unsafe(`drop function if exists ${fnName}();`);
+      }
+    });
   },
 );

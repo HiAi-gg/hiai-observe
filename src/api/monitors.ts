@@ -1,6 +1,9 @@
+import { createHash, randomBytes } from "node:crypto";
 import { Elysia, t } from "elysia";
+import { config } from "../lib/config.js";
 import { applyScope, assertResourceProject, isScope } from "../lib/project-scope.js";
 import { denyIfCannotDelete } from "../lib/rbac.js";
+import { DEFAULT_HEARTBEAT_GRACE_SECONDS } from "../monitoring/checks/heartbeat-check.js";
 import {
   createMonitor,
   deleteMonitor,
@@ -11,8 +14,34 @@ import {
   getMonitors,
   getUptimePercentage,
   getUptimePercentages,
+  recordHeartbeat,
   updateMonitor,
 } from "../store/uptime.js";
+
+export function hashHeartbeatToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+function sanitizeMonitor<T extends Record<string, unknown>>(
+  monitor: T,
+): Omit<T, "heartbeatTokenHash"> {
+  const { heartbeatTokenHash: _, ...rest } = monitor;
+  return rest;
+}
+
+const DEFAULT_LOCAL_URL = "http://localhost:8001";
+
+export function heartbeatBaseUrl(
+  cfg: Pick<typeof config, "OBSERVE_URL" | "BETTER_AUTH_URL" | "PORT"> = config,
+): string {
+  if (cfg.OBSERVE_URL !== DEFAULT_LOCAL_URL) {
+    return cfg.OBSERVE_URL.replace(/\/+$/, "");
+  }
+  if (cfg.BETTER_AUTH_URL !== DEFAULT_LOCAL_URL) {
+    return cfg.BETTER_AUTH_URL.replace(/\/+$/, "");
+  }
+  return `http://localhost:${cfg.PORT}`;
+}
 
 export const monitorsPlugin = new Elysia({ prefix: "/api/monitors" })
   .get(
@@ -35,7 +64,7 @@ export const monitorsPlugin = new Elysia({ prefix: "/api/monitors" })
       ]);
 
       const withUptime = monitors.map((m) => ({
-        ...m,
+        ...sanitizeMonitor(m),
         uptime24h: uptimeMap.get(m.id) ?? 100,
         latestCheck: latest.get(m.id) ?? null,
       }));
@@ -91,7 +120,7 @@ export const monitorsPlugin = new Elysia({ prefix: "/api/monitors" })
     }
 
     const uptime24h = await getUptimePercentage(id, 24);
-    return { monitor: { ...monitor, uptime24h } };
+    return { monitor: { ...sanitizeMonitor(monitor), uptime24h } };
   })
 
   .post(
@@ -108,11 +137,27 @@ export const monitorsPlugin = new Elysia({ prefix: "/api/monitors" })
         return { error: "Forbidden: cannot create monitors for another project" };
       }
       const boundProjectId = scope.admin ? body.project_id : (scope.projectId as string);
+      const isHeartbeat = body.type === "heartbeat";
+
+      if (!isHeartbeat) {
+        if (!body.url) {
+          set.status = 400;
+          return { error: "url is required" };
+        }
+        try {
+          new URL(body.url);
+        } catch {
+          set.status = 400;
+          return { error: "url must be a valid URI" };
+        }
+      }
+
+      const rawToken = isHeartbeat ? randomBytes(24).toString("base64url") : null;
 
       try {
         const monitor = await createMonitor({
           name: body.name,
-          url: body.url,
+          url: isHeartbeat ? "heartbeat:" : (body.url as string),
           intervalSeconds: body.interval_seconds ?? 60,
           projectId: boundProjectId,
           type: body.type,
@@ -129,8 +174,19 @@ export const monitorsPlugin = new Elysia({ prefix: "/api/monitors" })
           dnsRecordType: body.dns_record_type,
           dnsExpectedValue: body.dns_expected_value,
           dnsResolver: body.dns_resolver,
+          heartbeatTokenHash: rawToken ? hashHeartbeatToken(rawToken) : undefined,
+          heartbeatGraceSeconds: isHeartbeat
+            ? (body.grace_seconds ?? DEFAULT_HEARTBEAT_GRACE_SECONDS)
+            : undefined,
         });
-        return { monitor };
+        const safe = monitor ? sanitizeMonitor(monitor) : monitor;
+        if (rawToken) {
+          return {
+            monitor: safe,
+            heartbeatUrl: `${heartbeatBaseUrl()}/api/heartbeat/${rawToken}`,
+          };
+        }
+        return { monitor: safe };
       } catch (err: unknown) {
         set.status = 400;
         return { error: err instanceof Error ? err.message : "Unknown error" };
@@ -139,10 +195,11 @@ export const monitorsPlugin = new Elysia({ prefix: "/api/monitors" })
     {
       body: t.Object({
         name: t.String({ minLength: 1 }),
-        url: t.String({ format: "uri" }),
+        url: t.Optional(t.String()),
         type: t.Optional(t.String()),
         group: t.Optional(t.String()),
         interval_seconds: t.Optional(t.Number({ minimum: 10 })),
+        grace_seconds: t.Optional(t.Number({ minimum: 0 })),
         project_id: t.String(),
         method: t.Optional(t.String()),
         headers: t.Optional(t.Record(t.String(), t.String())),
@@ -175,6 +232,9 @@ export const monitorsPlugin = new Elysia({ prefix: "/api/monitors" })
         return { error: "Monitor not found" };
       }
 
+      const resumedHeartbeat =
+        existing.type === "heartbeat" && !existing.active && body.active === true;
+
       const monitor = await updateMonitor(id, {
         name: body.name,
         url: body.url,
@@ -192,14 +252,17 @@ export const monitorsPlugin = new Elysia({ prefix: "/api/monitors" })
         dnsRecordType: body.dns_record_type,
         dnsExpectedValue: body.dns_expected_value,
         dnsResolver: body.dns_resolver,
+        heartbeatGraceSeconds: body.grace_seconds,
+        ...(resumedHeartbeat ? { lastHeartbeatAt: new Date() } : {}),
       });
-      return { monitor };
+      return { monitor: monitor ? sanitizeMonitor(monitor) : monitor };
     },
     {
       body: t.Object({
         name: t.Optional(t.String({ minLength: 1 })),
         url: t.Optional(t.String({ format: "uri" })),
         interval_seconds: t.Optional(t.Number({ minimum: 10 })),
+        grace_seconds: t.Optional(t.Number({ minimum: 0 })),
         active: t.Optional(t.Boolean()),
         method: t.Optional(t.String()),
         headers: t.Optional(t.Record(t.String(), t.String())),
@@ -268,3 +331,16 @@ export const monitorsPlugin = new Elysia({ prefix: "/api/monitors" })
       }),
     },
   );
+
+async function handleHeartbeatPing(token: string, set: { status?: number | string }) {
+  const recorded = await recordHeartbeat(hashHeartbeatToken(token));
+  if (!recorded) {
+    set.status = 404;
+    return { error: "Not found" };
+  }
+  return { ok: true };
+}
+
+export const heartbeatPlugin = new Elysia({ prefix: "/api/heartbeat" })
+  .get("/:token", ({ params: { token }, set }) => handleHeartbeatPing(token, set))
+  .post("/:token", ({ params: { token }, set }) => handleHeartbeatPing(token, set));

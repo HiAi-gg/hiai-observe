@@ -50,6 +50,8 @@ export async function createMonitor(data: {
   dnsRecordType?: string;
   dnsExpectedValue?: string;
   dnsResolver?: string;
+  heartbeatTokenHash?: string;
+  heartbeatGraceSeconds?: number;
 }) {
   const [monitor] = await db
     .insert(uptimeMonitors)
@@ -72,6 +74,8 @@ export async function createMonitor(data: {
       dnsRecordType: data.dnsRecordType ?? null,
       dnsExpectedValue: data.dnsExpectedValue ?? null,
       dnsResolver: data.dnsResolver ?? null,
+      heartbeatTokenHash: data.heartbeatTokenHash ?? null,
+      heartbeatGraceSeconds: data.heartbeatGraceSeconds ?? null,
     })
     .returning();
 
@@ -114,6 +118,8 @@ export async function updateMonitor(
     dnsRecordType: string;
     dnsExpectedValue: string;
     dnsResolver: string;
+    heartbeatGraceSeconds: number;
+    lastHeartbeatAt: Date | null;
   }>,
 ) {
   const [monitor] = await db
@@ -123,6 +129,35 @@ export async function updateMonitor(
     .returning();
 
   return monitor;
+}
+
+export async function recordHeartbeat(tokenHash: string, now: Date = new Date()): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [monitor] = await tx
+      .update(uptimeMonitors)
+      .set({ lastHeartbeatAt: now, updatedAt: now })
+      .where(
+        and(
+          eq(uptimeMonitors.heartbeatTokenHash, tokenHash),
+          eq(uptimeMonitors.type, "heartbeat"),
+          eq(uptimeMonitors.active, true),
+        ),
+      )
+      .returning({ id: uptimeMonitors.id });
+
+    if (!monitor) return false;
+
+    await tx.insert(uptimeChecks).values({
+      monitorId: monitor.id,
+      statusCode: 200,
+      responseTimeMs: 0,
+      error: null,
+      success: true,
+      checkedAt: now,
+    });
+
+    return true;
+  });
 }
 
 export async function deleteMonitor(id: string) {

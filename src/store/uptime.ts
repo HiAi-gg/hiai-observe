@@ -118,6 +118,7 @@ export async function updateMonitor(
     dnsRecordType: string;
     dnsExpectedValue: string;
     dnsResolver: string;
+    heartbeatTokenHash: string;
     heartbeatGraceSeconds: number;
     lastHeartbeatAt: Date | null;
   }>,

@@ -1503,6 +1503,13 @@ export async function deleteMonitor(id: string) {
   });
 }
 
+export async function rotateHeartbeatToken(id: string) {
+  return apiFetch<{ monitor: Monitor; heartbeatUrl: string }>(
+    `/api/monitors/${id}/heartbeat-token`,
+    { method: "POST" },
+  );
+}
+
 // --- Agent Health ---
 
 export type AgentHealthSeverity = "critical" | "error" | "warning" | "info";

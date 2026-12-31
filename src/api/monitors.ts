@@ -330,7 +330,36 @@ export const monitorsPlugin = new Elysia({ prefix: "/api/monitors" })
         to: t.Optional(t.String({ format: "date-time" })),
       }),
     },
-  );
+  )
+
+  .post("/:id/heartbeat-token", async ({ params: { id }, request, set }) => {
+    const scope = await applyScope({
+      request,
+      set,
+    });
+    if (!isScope(scope)) return scope;
+
+    const existing = await getMonitor(id);
+    if (!existing || !assertResourceProject(existing.projectId, scope.projectId, scope.admin)) {
+      set.status = 404;
+      return { error: "Monitor not found" };
+    }
+
+    if (existing.type !== "heartbeat") {
+      set.status = 400;
+      return { error: "Only heartbeat monitors have a secret address" };
+    }
+
+    const rawToken = randomBytes(24).toString("base64url");
+    const monitor = await updateMonitor(id, {
+      heartbeatTokenHash: hashHeartbeatToken(rawToken),
+    });
+
+    return {
+      monitor: monitor ? sanitizeMonitor(monitor) : monitor,
+      heartbeatUrl: `${heartbeatBaseUrl()}/api/heartbeat/${rawToken}`,
+    };
+  });
 
 async function handleHeartbeatPing(token: string, set: { status?: number | string }) {
   const recorded = await recordHeartbeat(hashHeartbeatToken(token));

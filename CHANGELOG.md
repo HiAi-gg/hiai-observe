@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Upgrade
+
+- Migration `0010_heartbeat_monitors` adds three empty columns to `uptime_monitors`.
+
+### Added
+
+- Heartbeat monitors for cron jobs and backups. Observe creates a secret address, your job calls it when it finishes, and the uptime alerts fire when a call is late. Thanks to [@Harsh-07-Raja](https://github.com/Harsh-07-Raja) ([#40](https://github.com/HiAi-gg/hiai-observe/pull/40)).
+
 ## [0.3.5] - 2026-12-29
 
 ### Added

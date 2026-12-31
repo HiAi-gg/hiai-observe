@@ -1,6 +1,6 @@
 {
   "name": "@hiai-gg/hiai-observe",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "mcpName": "io.github.HiAi-gg/hiai-observe",
   "description": "CLI, MCP server, TypeScript client and Mastra exporter for HiAi Observe: self-hosted errors, LLM traces and cost, logs and uptime that your coding agent can query.",
   "type": "module",

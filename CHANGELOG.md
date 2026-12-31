@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.6] - 2026-12-31
+
 ### Upgrade
 
 - Migration `0010_heartbeat_monitors` adds three empty columns to `uptime_monitors`.
@@ -14,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Heartbeat monitors for cron jobs and backups. Observe creates a secret address, your job calls it when it finishes, and the uptime alerts fire when a call is late. Thanks to [@Harsh-07-Raja](https://github.com/Harsh-07-Raja) ([#40](https://github.com/HiAi-gg/hiai-observe/pull/40)).
+
+### Known issues
+
+- gRPC monitors report healthy servers as down ([#42](https://github.com/HiAi-gg/hiai-observe/issues/42)). Use a TCP monitor for now.
 
 ## [0.3.5] - 2026-12-29
 

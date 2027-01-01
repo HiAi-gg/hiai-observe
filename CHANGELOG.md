@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Jobs can report a failure to a heartbeat monitor: call `/api/heartbeat/TOKEN/fail` with a reason. The alert fires at once and contains the reason.
+- You can replace the secret address of a heartbeat monitor ([#48](https://github.com/HiAi-gg/hiai-observe/pull/48)).
+
 ## [0.3.6] - 2026-12-31
 
 ### Upgrade

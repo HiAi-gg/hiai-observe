@@ -12,6 +12,7 @@ import { logger } from "../lib/logger.js";
 import { getTokenUsage } from "../mastra/token-aggregator.js";
 import { db } from "../store/db.js";
 import { events, maintenanceWindows, traces } from "../store/schema.js";
+import { HEARTBEAT_REPORTED_FAILURE } from "../store/uptime.js";
 import { describeFindings, unreportedFindings } from "./agent-health.js";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -194,13 +195,13 @@ export async function uptimeResults(rule: AlertRule): Promise<AlertEvaluationRes
     });
   }
   const recent = await db.execute(sql`
-    SELECT m.id, m.name, c.success, c.checked_at,
+    SELECT m.id, m.name, m.type, c.success, c.status_code, c.error, c.checked_at,
       (SELECT h.context->>'status' FROM alert_history h
        WHERE h.alert_id = ${rule.id} AND h.context->>'monitorId' = m.id::text
        ORDER BY h.triggered_at DESC LIMIT 1) AS previous
     FROM uptime_monitors m
     CROSS JOIN LATERAL (
-      SELECT success, checked_at, id FROM uptime_checks
+      SELECT success, status_code, error, checked_at, id FROM uptime_checks
       WHERE monitor_id = m.id
         AND (m.type <> 'heartbeat' OR m.last_heartbeat_at IS NULL OR checked_at >= m.last_heartbeat_at)
       ORDER BY checked_at DESC, id DESC
@@ -208,7 +209,15 @@ export async function uptimeResults(rule: AlertRule): Promise<AlertEvaluationRes
     ) c
     WHERE m.project_id = ${projectId} AND m.active
     ORDER BY m.id, c.checked_at DESC, c.id DESC`);
-  type Sample = { id: string; name: string; success: boolean; previous: string | null };
+  type Sample = {
+    id: string;
+    name: string;
+    type: string;
+    success: boolean;
+    status_code: number | null;
+    error: string | null;
+    previous: string | null;
+  };
   const groups = new Map<string, Sample[]>();
   for (const row of castDbRows<Sample>(recent)) {
     const group = groups.get(row.id) ?? [];
@@ -222,15 +231,22 @@ export async function uptimeResults(rule: AlertRule): Promise<AlertEvaluationRes
     const good = samples.findIndex((s) => s.success);
     const failures = good < 0 ? samples.length : good;
     const recovered = first.success && first.previous === "down";
+    // A job that reports its own failure is certain: do not wait for more failures.
+    const reported =
+      first.type === "heartbeat" &&
+      !first.success &&
+      first.status_code === HEARTBEAT_REPORTED_FAILURE;
     results.push({
       monitorId,
       recovered,
-      triggered: recovered || compare(failures, condition.operator, threshold),
+      triggered: recovered || reported || compare(failures, condition.operator, threshold),
       currentValue: failures,
       threshold,
       message: recovered
         ? `Monitor "${first.name}" recovered`
-        : `Monitor "${first.name}": ${failures} consecutive failures (threshold: ${condition.operator} ${threshold})`,
+        : reported
+          ? `"${first.name}" reported a failure: ${first.error}`
+          : `Monitor "${first.name}": ${failures} consecutive failures (threshold: ${condition.operator} ${threshold})`,
     });
   }
   return results;

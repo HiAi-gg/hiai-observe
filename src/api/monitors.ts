@@ -361,8 +361,19 @@ export const monitorsPlugin = new Elysia({ prefix: "/api/monitors" })
     };
   });
 
-async function handleHeartbeatPing(token: string, set: { status?: number | string }) {
-  const recorded = await recordHeartbeat(hashHeartbeatToken(token));
+const MAX_FAILURE_MESSAGE = 500;
+
+function failureMessage(value: unknown): string {
+  const text = typeof value === "string" ? value.trim().slice(0, MAX_FAILURE_MESSAGE) : "";
+  return text || "The job reported a failure";
+}
+
+async function handleHeartbeatPing(
+  token: string,
+  set: { status?: number | string },
+  failure: string | null = null,
+) {
+  const recorded = await recordHeartbeat(hashHeartbeatToken(token), new Date(), failure);
   if (!recorded) {
     set.status = 404;
     return { error: "Not found" };
@@ -372,4 +383,13 @@ async function handleHeartbeatPing(token: string, set: { status?: number | strin
 
 export const heartbeatPlugin = new Elysia({ prefix: "/api/heartbeat" })
   .get("/:token", ({ params: { token }, set }) => handleHeartbeatPing(token, set))
-  .post("/:token", ({ params: { token }, set }) => handleHeartbeatPing(token, set));
+  .post("/:token", ({ params: { token }, set }) => handleHeartbeatPing(token, set))
+  .get("/:token/fail", ({ params: { token }, query, set }) =>
+    handleHeartbeatPing(token, set, failureMessage(query.message)),
+  )
+  .post(
+    "/:token/fail",
+    ({ params: { token }, query, body, set }) =>
+      handleHeartbeatPing(token, set, failureMessage(query.message ?? body)),
+    { parse: "text" },
+  );

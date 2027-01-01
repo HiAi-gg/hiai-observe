@@ -453,6 +453,18 @@ Report that a job finished. No key is needed: the address itself is the secret, 
 
 When no call comes within `interval_seconds` + `grace_seconds`, Observe records a failed check about once a minute until the next call, so `uptime_down` alerts fire. Resuming a paused monitor starts a new interval.
 
+### GET or POST /api/heartbeat/:token/fail
+
+Report that a job ran and failed. Put the reason in `message` or in a plain text body (up to 500 characters). The next `uptime_down` evaluation fires at once, without waiting for more failures, and the alert contains the reason. A normal call to `/api/heartbeat/:token` marks the monitor as recovered.
+
+```bash
+URL=https://observe.example.com/api/heartbeat/TOKEN
+./backup.sh && curl -fsS "$URL" || curl -fsS "$URL/fail" -H "Content-Type: text/plain" --data "Backup failed on db-1"
+```
+
+**Response (200):** `{ "ok": true }`
+**Response (404):** Unknown address or paused monitor
+
 ### POST /api/monitors/:id/heartbeat-token
 
 Replace the secret address of a heartbeat monitor. The new address is returned once and stored only as a hash; the old address immediately returns `404`. Check history and the current deadline are unchanged.

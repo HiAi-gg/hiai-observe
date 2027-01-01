@@ -898,6 +898,29 @@ function buildPaths(): Record<string, unknown> {
       },
     },
 
+    "/api/heartbeat/{token}/fail": {
+      get: {
+        tags: ["Monitors"],
+        summary: "Report that the job failed",
+        security: [],
+        parameters: [param("token", "path", { type: "string" }, true), queryStr("message")],
+        responses: {
+          200: { description: "Failure recorded" },
+          404: { description: "Unknown or inactive heartbeat address" },
+        },
+      },
+      post: {
+        tags: ["Monitors"],
+        summary: "Report that the job failed",
+        security: [],
+        parameters: [param("token", "path", { type: "string" }, true), queryStr("message")],
+        responses: {
+          200: { description: "Failure recorded" },
+          404: { description: "Unknown or inactive heartbeat address" },
+        },
+      },
+    },
+
     // Alerts
     "/api/alerts": {
       get: {

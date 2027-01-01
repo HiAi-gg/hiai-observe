@@ -2,6 +2,9 @@ import { and, count, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db } from "./db.js";
 import { uptimeChecks, uptimeMonitors } from "./schema.js";
 
+/** Status code of a check where the job itself reported a failure. Late jobs have none. */
+export const HEARTBEAT_REPORTED_FAILURE = 500;
+
 /** When `projectId` is provided, results are always limited to that project. */
 export async function getMonitors(projectId?: string, group?: string) {
   const conditions = [];
@@ -132,7 +135,12 @@ export async function updateMonitor(
   return monitor;
 }
 
-export async function recordHeartbeat(tokenHash: string, now: Date = new Date()): Promise<boolean> {
+/** Record a call from a job. `failure` is the reason when the job reports that it failed. */
+export async function recordHeartbeat(
+  tokenHash: string,
+  now: Date = new Date(),
+  failure: string | null = null,
+): Promise<boolean> {
   return db.transaction(async (tx) => {
     const [monitor] = await tx
       .update(uptimeMonitors)
@@ -150,10 +158,10 @@ export async function recordHeartbeat(tokenHash: string, now: Date = new Date())
 
     await tx.insert(uptimeChecks).values({
       monitorId: monitor.id,
-      statusCode: 200,
+      statusCode: failure === null ? 200 : HEARTBEAT_REPORTED_FAILURE,
       responseTimeMs: 0,
-      error: null,
-      success: true,
+      error: failure,
+      success: failure === null,
       checkedAt: now,
     });
 

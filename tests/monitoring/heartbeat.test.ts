@@ -17,7 +17,7 @@ interface StoredMonitor {
 }
 
 const storedMonitors: StoredMonitor[] = [];
-const recordedChecks: Array<{ monitorId: string; success: boolean }> = [];
+const recordedChecks: Array<{ monitorId: string; success: boolean; error?: string | null }> = [];
 
 vi.mock("../../src/store/db.js", () => ({
   db: {
@@ -88,13 +88,17 @@ vi.mock("../../src/store/uptime.js", () => ({
     return match;
   }),
   deleteMonitor: vi.fn(async () => undefined),
-  recordHeartbeat: vi.fn(async (tokenHash: string, now: Date = new Date()) => {
+  recordHeartbeat: vi.fn(async (tokenHash: string, now = new Date(), failure = null) => {
     const match = storedMonitors.find(
       (m) => m.type === "heartbeat" && m.active && m.heartbeatTokenHash === tokenHash,
     );
     if (!match) return false;
     match.lastHeartbeatAt = now;
-    recordedChecks.push({ monitorId: match.id, success: true });
+    recordedChecks.push(
+      failure === null
+        ? { monitorId: match.id, success: true }
+        : { monitorId: match.id, success: false, error: failure },
+    );
     return true;
   }),
 }));
@@ -296,6 +300,42 @@ describe("heartbeat monitor API and secret address", () => {
     expect(otherDetail.status).toBe(404);
   });
 
+  it("records a failure that the job reports, with its reason", async () => {
+    const token = "job-token";
+    storedMonitors.push({
+      id: "job-1",
+      projectId: "proj-a",
+      name: "Backup",
+      url: "heartbeat:",
+      type: "heartbeat",
+      intervalSeconds: 300,
+      active: true,
+      heartbeatTokenHash: hashHeartbeatToken(token),
+      heartbeatGraceSeconds: 60,
+      lastHeartbeatAt: null,
+      createdAt: new Date(),
+    });
+    const app = buildTestApp();
+    const url = `http://localhost/api/heartbeat/${token}/fail`;
+    const text = (body: string) =>
+      new Request(url, { method: "POST", headers: { "content-type": "text/plain" }, body });
+
+    expect((await app.handle(text("disk 95% full"))).status).toBe(200);
+    expect((await app.handle(new Request(`${url}?message=late`))).status).toBe(200);
+    expect((await app.handle(new Request(url, { method: "POST" }))).status).toBe(200);
+    expect((await app.handle(text("x".repeat(900)))).status).toBe(200);
+    expect(recordedChecks.map((c) => c.success)).toEqual([false, false, false, false]);
+    expect(recordedChecks.map((c) => c.error)).toEqual([
+      "disk 95% full",
+      "late",
+      "The job reported a failure",
+      "x".repeat(500),
+    ]);
+    expect(storedMonitors.at(-1)?.lastHeartbeatAt).not.toBeNull();
+    const unknown = await app.handle(new Request("http://localhost/api/heartbeat/nope/fail"));
+    expect(unknown.status).toBe(404);
+  });
+
   it("collapses heartbeat tokens in the rate-limiter path bucket", () => {
     const secretA = "secret-token-alpha-123";
     const secretB = "secret-token-beta-456";
@@ -304,6 +344,7 @@ describe("heartbeat monitor API and secret address", () => {
     expect(bucketA).toBe("/api/heartbeat/:token");
     expect(bucketB).toBe("/api/heartbeat/:token");
     expect(bucketA).not.toContain(secretA);
+    expect(pathBucket(`/api/heartbeat/${secretA}/fail`)).toBe("/api/heartbeat/:token");
   });
 
   it("uses OBSERVE_URL when configured and falls back to BETTER_AUTH_URL and PORT", () => {

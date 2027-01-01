@@ -73,6 +73,26 @@ describe.skipIf(process.env.OBSERVE_RETENTION_TEST !== "1")(
       await sql`update uptime_monitors set active=false where project_id=${rule.projectId}`;
       expect(await uptimeResults(rule)).toHaveLength(0);
     });
+    it("alerts at once with the reason when a job reports a failure, then recovers", async () => {
+      const { uptimeResults } = await import("../../src/alerts/rules-engine.js");
+      const { dispatchAlert } = await import("../../src/alerts/dispatcher.js");
+      const { recordHeartbeat } = await import("../../src/store/uptime.js");
+      const rule = await setup(1);
+      const hash = randomUUID();
+      await sql`update uptime_monitors set type='heartbeat', heartbeat_token_hash=${hash} where project_id=${rule.projectId}`;
+      expect(await recordHeartbeat(hash, new Date(Date.now() - 2000), "disk 95% full")).toBe(true);
+      const [failure] = (await uptimeResults(rule)).filter((r) => r.triggered);
+      expect(failure?.message).toBe('"1" reported a failure: disk 95% full');
+      if (!failure) throw new Error("Missing reported failure");
+      await dispatchAlert(rule, failure);
+      expect(await recordHeartbeat(hash, new Date(Date.now() - 1000))).toBe(true);
+      const [recovery] = (await uptimeResults(rule)).filter((r) => r.recovered);
+      expect(recovery?.message).toContain("recovered");
+
+      // A late job has no reported reason, so one missed call stays below the threshold.
+      await sql`insert into uptime_checks(monitor_id,response_time_ms,success,error) select id,0,false,'Heartbeat overdue by 5s' from uptime_monitors where project_id=${rule.projectId}`;
+      expect((await uptimeResults(rule)).some((r) => r.triggered && !r.recovered)).toBe(false);
+    });
     it("detects missing spans without counting another project or expired samples", async () => {
       const { checkCondition } = await import("../../src/alerts/rules-engine.js");
       const a = await setup(0);

@@ -3,6 +3,7 @@ import {
   debounce,
   formatBytes,
   formatDuration,
+  formatSeconds,
   highlightJson,
   isJson,
   isStackTrace,
@@ -11,6 +12,23 @@ import {
 } from "./utils";
 
 describe("utils", () => {
+  // --- formatSeconds ---
+
+  describe("formatSeconds", () => {
+    it("names seconds, minutes, hours and days", () => {
+      expect(formatSeconds(45)).toBe("45s");
+      expect(formatSeconds(600)).toBe("10m");
+      expect(formatSeconds(3600)).toBe("1h");
+      expect(formatSeconds(86400)).toBe("1d");
+    });
+
+    it("keeps the units of a mixed value", () => {
+      expect(formatSeconds(90)).toBe("1m 30s");
+      expect(formatSeconds(5400)).toBe("1h 30m");
+      expect(formatSeconds(90000)).toBe("1d 1h");
+    });
+  });
+
   // --- timeAgo ---
 
   describe("timeAgo", () => {

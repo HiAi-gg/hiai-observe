@@ -9,6 +9,7 @@ import {
   rotateHeartbeatToken,
 } from "#lib/api.js";
 import { currentProject } from "#lib/stores.svelte.js";
+import { formatSeconds, timeAgo } from "#lib/utils.js";
 
 let monitors = $state<Monitor[]>([]);
 let loading = $state(true);
@@ -390,7 +391,13 @@ function sparklinePath(data: number[]): string {
           </div>
           <p class="mt-1 truncate text-xs text-[var(--muted-foreground)]">
             {monitor.type === "heartbeat"
-              ? `Heartbeat · every ${monitor.intervalSeconds}s (+${monitor.heartbeatGraceSeconds ?? 60}s grace)`
+              ? `Heartbeat · every ${formatSeconds(monitor.intervalSeconds)} (${formatSeconds(
+                  monitor.heartbeatGraceSeconds ?? 60,
+                )} grace) · ${
+                  monitor.lastHeartbeatAt
+                    ? `last seen ${timeAgo(monitor.lastHeartbeatAt)}`
+                    : "not seen yet"
+                }`
               : monitor.url}
           </p>
 
